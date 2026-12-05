@@ -191,14 +191,20 @@ not load them).
   10, 1000 and 1,000,000 elements; `scripts/eager-regression.st`) on copies of an image without
   and with lazy.st, pinned to one core, in pairs of heap layouts that differ only by what was
   loaded with Metacello, a dummy package or lazy.st (on Cog any change to an image moves eager
-  timings by several per cent: the script's header says why), and marks a cell when the best
-  layout with lazy.st is more than 2 % slower than the best one without it and, in every pair
-  of layouts, the one with lazy.st is more than 1 % slower than the one without. Every image is
+  timings by several per cent: the script's header says why), and marks a cell when, in the
+  median over the rounds and the pairs of layouts, the image with lazy.st is more than 2 %
+  slower than the one without it in the same round, and in every pair of layouts the median
+  over the rounds is more than 1 % slower. Every image is
   built in one directory and runs from one directory per round, emptied and given a fresh copy
-  of the image before each run, with a new random name each round: the path and what earlier
+  of the image before each run, with a new random name (and length) each round: the path and what earlier
   runs left beside an image (`pharo-local`) move eager timings too; each cell runs on its own
   (all machine code thrown away before it, no other process running), since where the JIT puts
-  the methods moved single cells by up to 25 % between two saves of one image. Marked cells are rerun
+  the methods moved single cells by up to 25 % between two saves of one image. Each round runs
+  the cells in a new random order (the same for every image of the round), each sample's
+  allocations start at a random offset, and a cell of a million elements first runs its samples
+  once, thrown away, then a full garbage collection: what ran before a cell, and where its
+  allocations landed, moved it by up to 25 % too (the first cell, `collect:` over an Array of 10,
+  took 13.9 or 17.3 ns per element in the same image). Marked cells are rerun
   (`EAGER_CONFIRM` rounds, 4 by default); the check fails when a cell is still marked after its
   rerun or when the geometric mean of all cells is more than 2 % slower. A run of some cells
   only (`EAGER_CELLS`) decides on its marked cells, not on their geometric mean, and keeps the
@@ -262,6 +268,17 @@ not load them).
 - 2026-12-05: the texts of `LazySQLiteQuery`, `LazyProducerBenchmark` and this README say how
   SQLite batches come with sqlite.st's first batch (`SQLiteLimits>>firstBatchRows`: a cursor first
   read by `nextBatch` fetches 16 rows, then twice as many per call up to `rowsPerBatch`).
+- 2026-12-05: the eager regression check no longer marks its first cell by luck: each round draws
+  a new order of the cells (`EAGER_SEED`, `EAGER_SHUFFLE=0` for the fixed one), a throwaway sample
+  runs before the first cell measured (`EAGER_WARMUP`), each sample's allocations start after a
+  ByteArray of a random size (`EAGER_SHIFT`), and a cell of a million elements runs its samples once
+  more, thrown away, then a full garbage collection, so that a rerun of a marked cell measures what
+  the whole run measured (`first:` over an OrderedCollection of a million elements took 3.0 ns per
+  element alone against 1.2 after other cells, so a rerun could never clear it); `EAGER_CELLS`
+  alternatives match from the start of a word (`collect: Array 10 ` no longer reruns `with:collect:`);
+  a cell is judged on the median over the rounds of after-M / before-M in the same round, not on
+  the best sample of each image (one round that favoured every image without lazy.st marked
+  cells that its five other rounds cleared); the samples carry their round (`before-0@1`).
 
 ## License
 
