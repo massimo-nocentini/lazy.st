@@ -79,12 +79,19 @@ Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`
   10, 1000 and 1,000,000 elements; `scripts/eager-regression.st`) on copies of an image without
   and with lazy.st, pinned to one core, in pairs of heap layouts that differ only by what was
   loaded with Metacello, a dummy package or lazy.st (on Cog any change to an image moves eager
-  timings by several per cent: the script's header says why; every image runs from a directory
-  whose path has the same length, since the path moves the heap too), and marks a cell when the
-  best layout with lazy.st is more than 2 % slower than the slowest one without it. Marked cells
-  are rerun (`EAGER_CONFIRM` rounds, 4 by default); the check fails when a cell is still marked
-  after its rerun or when the geometric mean of all cells is more than 2 % slower.
-  `scripts/eager-regression-test.sh` checks those verdicts on made-up timings.
+  timings by several per cent: the script's header says why), and marks a cell when the best
+  layout with lazy.st is more than 2 % slower than the slowest one without it. Every image is
+  built in one directory and runs from one directory per round, emptied and given a fresh copy
+  of the image before each run, with a new random name each round: the path and what earlier
+  runs left beside an image (`pharo-local`) move eager timings too; each cell runs on its own
+  (all machine code thrown away before it, no other process running), since where the JIT puts
+  the methods moved single cells by up to 25 % between two saves of one image. Marked cells are rerun
+  (`EAGER_CONFIRM` rounds, 4 by default); the check fails when a cell is still marked after its
+  rerun or when the geometric mean of all cells is more than 2 % slower. A run of some cells
+  only (`EAGER_CELLS`) decides on its marked cells, not on their geometric mean, and keeps the
+  whole run's samples; `EAGER_AFTER_ST` adds a Smalltalk file to the images with lazy.st (a
+  producer change measured with it). `scripts/eager-regression-test.sh` checks those verdicts
+  on made-up timings.
 
 ## Changes
 
@@ -102,6 +109,11 @@ Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`
 - 2026-12-05: the eager regression check fails on a single eager operation that stays more than
   2 % slower after a rerun (not only on the geometric mean), and runs every image from a path of
   the same length.
+- 2026-12-05: the eager regression check runs every image from one place per round (a fresh copy
+  in an emptied directory with a random name), so a directory's name or leftovers no longer mark
+  cells, and each cell on its own (machine code thrown away before it, at timingPriority - 1);
+  a run of chosen cells (`EAGER_CELLS`) no longer fails on their geometric mean nor
+  overwrites the whole run's samples; `EAGER_AFTER_ST`; `EAGER_ROUNDS=0` builds the images only.
 
 ## License
 

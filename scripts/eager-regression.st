@@ -25,10 +25,22 @@ takes that one sample only (Set select: of a million elements takes more than a 
 and 'eager: done'.  EAGER_CELLS (empty by default) keeps only the cells whose '<operation> <class>
 <size> ' (with a space at the end) includes one of its alternatives, separated by |, for a
 rerun ('do: Array 10 |collect: Set' keeps do: on the Array of 10 and collect: on every Set);
-EAGER_EXCLUDE, of the same form, leaves out the cells it names.  No exclamation mark in this file: the chunk
-reader of st would split there."
+EAGER_EXCLUDE, of the same form, leaves out the cells it names.
 
-| environment out lineEnd samples slow taken filter exclude matches sizes makers operations |
+Each cell runs on its own: the script runs at priority timingPriority - 1, so that no other
+process of the image runs (and has the JIT compile its methods) while it measures, and it throws
+away all machine code (Smalltalk vm voidCogVMState: methods, inline caches, PICs, the method
+cache) before each cell, so that the cell's methods are compiled again, in the order the cell
+runs them, with send sites that have seen only that cell's classes.  Without this, the time of a
+cell depended on the image it ran in, the same way run after run (where the JIT had put the
+methods since start-up, and which classes the send sites of do:, at: and value: had seen in the
+cells before): up to 25 % on single cells between two saves of one image, 7.7 % in geometric
+mean between the fastest and the slowest of three images that differ by a few trivial methods;
+with it, 2.2 % (Pharo 15, Cog).
+EAGER_ISOLATE=0 measures the old way.  No exclamation mark in this file: the chunk reader of st
+would split there."
+
+| environment out lineEnd samples slow taken filter exclude isolate matches sizes makers operations |
 environment := OSEnvironment current.
 out := Stdio stdout.
 lineEnd := OSPlatform current lineEnding.
@@ -36,6 +48,8 @@ samples := (environment at: 'EAGER_SAMPLES' ifAbsent: [ '5' ]) asNumber.
 slow := (environment at: 'EAGER_SLOW' ifAbsent: [ '5' ]) asNumber * 1000000.
 filter := environment at: 'EAGER_CELLS' ifAbsent: [ '' ].
 exclude := environment at: 'EAGER_EXCLUDE' ifAbsent: [ '' ].
+isolate := (environment at: 'EAGER_ISOLATE' ifAbsent: [ '1' ]) ~= '0'.
+isolate ifTrue: [ Processor activeProcess priority: Processor timingPriority - 1 ].
 matches := [ :name :alternatives |
 	(alternatives substrings: '|') anySatisfy: [ :each | name , ' ' includesSubstring: each ] ].
 sizes := #( 10 1000 1000000 ).
@@ -69,6 +83,7 @@ sizes do: [ :size |
 				and: [ exclude isEmpty or: [ (matches value: name value: exclude) not ] ] ]) ifTrue: [
 				| block |
 				block := operation value.
+				isolate ifTrue: [ Smalltalk vm voidCogVMState ].
 				size >= 1000000 ifTrue: [ Smalltalk garbageCollect ].
 				best := nil.
 				taken := 0.

@@ -19,19 +19,50 @@
 #             with Metacello, plus a class ZzLayoutProbe of M trivial methods
 #             (none for M = 0), saved;
 #   after-M   the image, plus the groups EAGER_GROUPS of BaselineOfLazy
-#             ('Core' by default) loaded by scripts/load.st, plus the same
-#             class of M methods, saved;
+#             ('Core' by default) loaded by scripts/load.st, plus the file
+#             EAGER_AFTER_ST when it is set (see below), plus the same class
+#             of M methods, saved;
 #
-# for each M of EAGER_LAYOUTS ('0 1 10' by default), in directories of
-# EAGER_WORK_DIR (or of a new one in TMPDIR) whose paths have the same length,
-# bef-M and aft-M with M padded with zeros (the path of an image moves its
-# heap: see imgdir below); images already there are reused as they are.  Then scripts/eager-regression.st times the eager
-# operations on every image, EAGER_ROUNDS times (2 by default), in a rotating
-# order, pinned with taskset to the core EAGER_CORE (45 by default: pick an
-# idle one whose hyperthread sibling is idle too; EAGER_CORE= runs unpinned).
-# The time of a cell in an image is its best over every sample of every round
-# (a cell whose first sample takes more than EAGER_SLOW seconds takes one
-# sample a round: see eager-regression.st).  It prints the table
+# for each M of EAGER_LAYOUTS ('0 1 10' by default), in the work directory
+# EAGER_WORK_DIR (or a new one in TMPDIR), as img/before-M/Eager.image and
+# img/after-M/Eager.image; images already there are reused as they are.
+#
+# Why one place.  Where an image runs moves its eager timings too: the same
+# image, byte for byte, ran do: over an Array of a million elements at
+# 12.3 ns per element in the directory it had been built and measured in
+# and at 9.4 ns in a new directory beside it with a name of the same length,
+# run after run; in that second directory, after one run had left its
+# pharo-local there, at 10.2 (Pharo 15 batteries, Cog; directories named
+# after the images made every after-M look slower than its before-M).  The
+# path of the image, the working directory and what earlier runs left in it
+# (pharo-local, Epicea's ombu-sessions) all reach the heap at start-up.  So
+# every image is built in one directory (WORK/build, emptied before each
+# build) and is measured in one directory per round, WORK/run-<8 hex digits>
+# with a new random name each round, emptied and given a fresh copy of the
+# image (Eager.image, Eager.changes, the .sources links) before each run: in
+# a round every image runs from the same path in the same state, and the
+# rounds sample several places, which every image shares.
+#
+# Why each cell on its own.  Where the JIT puts the methods a cell runs, and
+# which classes the send sites of do:, at: and value: saw in the cells
+# before, move the time of a cell by up to 25 % between two saves of one
+# image, the same way run after run: the slowest of the three before layouts
+# was 7.7 % slower than the fastest in geometric mean over the cells, and
+# more than 5 % on 90 of 145 cells (Pharo 15, Cog), so it hid a 5 %
+# regression, while one lucky layout marked cells that no rerun cleared.  So
+# scripts/eager-regression.st runs at priority timingPriority - 1 and throws
+# away all machine code before each cell (see its comment; EAGER_ISOLATE=0
+# measures the old way): the same three images then spread by 2.2 %, more
+# than 5 % on 16 cells.
+#
+# scripts/eager-regression.st times the eager operations on every image,
+# EAGER_ROUNDS times (2 by default; 0 builds the images and stops), in a
+# rotating order, pinned with taskset to the core EAGER_CORE (45 by default:
+# pick an idle one whose hyperthread sibling is idle too; EAGER_CORE= runs
+# unpinned).  The time of a cell in an image is its best over every sample
+# of every round (a cell whose first sample takes more than EAGER_SLOW
+# seconds takes one sample a round: see eager-regression.st).  It prints the
+# table
 #
 #   operation class size best-bef worst-bef best-aft worst-aft aft/bef verdict
 #
@@ -49,32 +80,47 @@
 # A marked cell is confirmed before it counts: one session on this host (an
 # x86_64 server with other users) cannot show 2 % on a single cell (the same
 # image measured in two sessions an hour apart moved by 2 % in geometric mean
-# and by -22 % to +28 % on single cells, and twelve images without lazy.st
-# measured in one session spread from 9.6 to 13.0 ns per element on do: over
-# an Array of 1000).  So, when the rounds above mark cells, the script reruns
-# those cells only, EAGER_CONFIRM rounds more (4 by default) on every image,
-# in the same rotating order, into confirm.txt, and prints the report again
-# over all the samples (cells.txt and confirm.txt: a cell's time is still its
-# best sample, before as after).  The final line decides, and the status is 1
-# on FAIL: FAIL when a cell is still marked after its rerun (a regression of
-# one eager operation, however small its weight in g) or when g is above
+# and by -22 % to +28 % on single cells).  So, when the rounds above mark
+# cells, the script reruns those cells only, EAGER_CONFIRM rounds more (4 by
+# default) on every image, in the same rotating order and each round in a
+# new place, into confirm.txt, and prints the report again over all the
+# samples (cells.txt and confirm.txt: a cell's time is still its best
+# sample, before as after).  The final line decides, and the status is 1 on
+# FAIL: FAIL when a cell is still marked after its rerun (a regression of one
+# eager operation, however small its weight in g) or when g is above
 # EAGER_LIMIT; PASS otherwise.  EAGER_CONFIRM=0 skips the rerun: the marks of
-# the first rounds then decide.  To measure some cells only, in the same
-# directory (the images are reused):
+# the first rounds then decide.
+#
+# Some cells only.  EAGER_CELLS (alternatives separated by |, each matched
+# against '<operation> <class> <size> ') measures the cells it names, in the
+# same directory (the images are reused), into chosen.txt and
+# chosen-confirm.txt (cells.txt and confirm.txt, a whole run's, are kept):
 #
 #   EAGER_CELLS='collect: Set 1000 |do: Array 10 ' EAGER_ROUNDS=4 \
 #   EAGER_WORK_DIR=<the same directory> sh scripts/eager-regression.sh ...
 #
-# EAGER_REPORT=1 prints the final report of the cells.txt and confirm.txt of
-# EAGER_WORK_DIR again, without measuring.  scripts/eager-regression-test.sh
-# checks the report's verdicts on made-up timings.
+# Such a run decides on its marked cells only: cells chosen because they
+# looked slow are no sample of the operations, so their geometric mean is
+# printed but not judged ('not judged' in the final line).  EAGER_EXCLUDE
+# (the same form) leaves cells out of every run, and the geometric mean of
+# the others is judged.
+#
+# EAGER_AFTER_ST is a file of Smalltalk that every after-M image runs (st
+# --save) after lazy.st and before its probe class: a producer change to
+# measure with lazy.st, or a planted slowdown to see the check fail.  It
+# must print a line 'eager-after: ok' (the image is not kept otherwise).
+#
+# EAGER_REPORT=1 prints the final report of the samples in EAGER_WORK_DIR
+# again (EAGER_CELLS set: of chosen.txt), without measuring.
+# scripts/eager-regression-test.sh checks the report's verdicts on made-up
+# timings.
 #
 # Time: about 4.5 min per image and round on a 2026 x86_64 core, most of it
 # in the five cells of a Set and a Dictionary of a million elements that take
 # 30-70 s each in Pharo's own select:/reject:/collect: (EAGER_EXCLUDE leaves
 # cells out; a marked cell among them costs EAGER_CONFIRM x 6 such samples
-# more).  HOME is the VM's business: set it to a scratch directory.
-# Linux (taskset).
+# more), plus a copy of the image before each run.  HOME is the VM's
+# business: set it to a scratch directory.  Linux (taskset).
 
 if test $# -ne 2; then
     echo "usage: $0 <vm-dir> <image>" >&2
@@ -88,41 +134,41 @@ confirm=${EAGER_CONFIRM:-4}
 core=${EAGER_CORE-45}
 limit=${EAGER_LIMIT:-1.02}
 layouts=${EAGER_LAYOUTS:-'0 1 10'}
+chosen=${EAGER_CELLS:-}
+after_st=
+if test -n "${EAGER_AFTER_ST:-}"; then
+    after_st=$(cd "$(dirname "$EAGER_AFTER_ST")" && pwd)/$(basename "$EAGER_AFTER_ST") || exit 2
+fi
 WORK=${EAGER_WORK_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/lazy-eager.XXXXXX")} || exit 1
 mkdir -p "$WORK" || exit 1
 WORK=$(cd "$WORK" && pwd)
+# the samples of a whole run, or of the cells EAGER_CELLS chose
+if test -n "$chosen"; then
+    samples=$WORK/chosen.txt; confirmed=$WORK/chosen-confirm.txt
+else
+    samples=$WORK/cells.txt; confirmed=$WORK/confirm.txt
+fi
 libs=$VM_DIR
 if test -d "$VM_DIR/lib"; then libs=$VM_DIR/lib:$VM_DIR; fi
 pin=
 if test -n "$core"; then pin="taskset -c $core"; fi
-pharo() { # dir args...
-    dir=$1; shift
-    (cd "$(imgdir "$dir")" && LD_LIBRARY_PATH="$libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+pharo() { # place args...: run Eager.image of the directory place
+    place=$1; shift
+    (cd "$place" && LD_LIBRARY_PATH="$libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 	$pin "$VM_DIR/pharo" --headless Eager.image --no-default-preferences "$@")
 }
 
 images=
 for m in $layouts; do images="$images before-$m after-$m"; done
-# The directory of an image: every one has a path of the same length (bef-<M>
-# and aft-<M>, M padded with zeros to the longest), because the path of the
-# image moves the heap at start-up: one image measured from directories named
-# after-0 and before-0 differed by 2.6 % on select: over a Set of 10 and by
-# 10 % on do: over an Array of 10, run after run (Pharo 15, Cog), which made
-# every after-M image look faster or slower than its before-M.
-width=0
-for m in $layouts; do test ${#m} -gt $width && width=${#m}; done
-imgdir() { # before-M | after-M
-    case $1 in before-*) side=bef ;; *) side=aft ;; esac
-    printf '%s/%s-%0*d' "$WORK" $side $width "${1#*-}"
-}
 
 report() { # final files...: the table and the verdict of the cells of files; the marked cells go to $WORK/marked
 final=$1; shift
-awk -v limit="$limit" -v layouts="$layouts" -v final="$final" -v marked="$WORK/marked" '
+awk -v limit="$limit" -v layouts="$layouts" -v final="$final" -v marked="$WORK/marked" -v chosen="${chosen:+1}" '
     { key = $2 " " $3 " " $4; t = $5 + 0
       if (!(key in seen)) { seen[key] = 1; order[++n] = key }
       k = $1 SUBSEP key; if (!(k in best) || t < best[k]) best[k] = t }
     END {
+      if (n == 0) { printf "" > marked; print "eager: no cell measured: FAIL"; exit 1 }
       nl = split(layouts, L, " ")
       printf "%-15s %-17s %7s %9s %9s %9s %9s %7s %7s\n", "operation", "class", "size", "best-bef", "worst-bef", "best-aft", "worst-aft", "aft/bef", "verdict"
       worst = 0; above = 0; g = 0; rerun = ""
@@ -142,18 +188,41 @@ awk -v limit="$limit" -v layouts="$layouts" -v final="$final" -v marked="$WORK/m
       for (j = 1; j <= nl; j++) printf "layout %s: geomean after/before %.4f\n", L[j], exp(pg[j] / n)
       printf "%s", rerun > marked
       if (rerun != "") printf "marked: EAGER_CELLS=\x27%s\x27\n", rerun
-      if (!final) { printf "eager (first rounds): %d cells, %d marked, worst %.3f (%s), geomean after/before %.4f\n", n, above, worst, worstKey, exp(g / n); exit 0 }
-      fail = exp(g / n) > limit || above > 0
-      printf "eager: %d cells, %d marked, worst %.3f (%s), geomean after/before %.4f: %s\n", n, above, worst, worstKey, exp(g / n), (fail ? "FAIL" : "PASS")
+      # cells that EAGER_CELLS chose are no sample of the operations: their geomean is not judged
+      what = chosen ? "chosen cells" : "cells"
+      judged = chosen ? " (not judged)" : ""
+      if (!final) { printf "eager (first rounds): %d %s, %d marked, worst %.3f (%s), geomean after/before %.4f%s\n", n, what, above, worst, worstKey, exp(g / n), judged; exit 0 }
+      fail = above > 0 || (!chosen && exp(g / n) > limit)
+      printf "eager: %d %s, %d marked, worst %.3f (%s), geomean after/before %.4f%s: %s\n", n, what, above, worst, worstKey, exp(g / n), judged, (fail ? "FAIL" : "PASS")
       exit fail }' "$@"
 }
-final_report() { # over cells.txt and, when there is one, confirm.txt
-    if test -f "$WORK/confirm.txt"; then report 1 "$WORK/cells.txt" "$WORK/confirm.txt"; else report 1 "$WORK/cells.txt"; fi
+final_report() { # over the samples and, when there are any, the confirmed ones
+    if test -f "$confirmed"; then report 1 "$samples" "$confirmed"; else report 1 "$samples"; fi
 }
 if test -n "${EAGER_REPORT:-}"; then
     final_report
     exit $?
 fi
+
+# stage image place: an empty directory place with a fresh copy of the image
+# of $WORK/img/<image> (or, with no image, of the one given) and the links to
+# the .sources files beside the given image
+stage() {
+    rm -rf "$2" && mkdir -p "$2" || exit 1
+    if test -n "$1"; then
+	cp "$WORK/img/$1/Eager.image" "$WORK/img/$1/Eager.changes" "$2/" || exit 1
+    else
+	cp "$IMAGE" "$2/Eager.image" || exit 1
+	if test -f "${IMAGE%.image}.changes"; then cp "${IMAGE%.image}.changes" "$2/Eager.changes"; else : >"$2/Eager.changes"; fi
+    fi
+    for sources in "$(dirname "$IMAGE")"/*.sources; do
+	if test -f "$sources"; then ln -sf "$sources" "$2/$(basename "$sources")"; fi
+    done
+}
+# a new place to run in: WORK/run-<8 random hex digits> (every name the same length)
+newplace() {
+    printf '%s/run-%s' "$WORK" "$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+}
 
 # the dummy package of the before images
 dummy=$WORK/zz-probe/src
@@ -179,30 +248,31 @@ cat >"$WORK/zz-probe.st" <<EOF
 	on: Warning do: [ :warning | warning resume ].
 Stdio stdout nextPutAll: 'zz-probe ' , (Smalltalk at: #ZzLayoutProbeThing) selectors size printString; lf; flush.
 EOF
+build=$WORK/build
 for dir in $images; do
-    test -f "$(imgdir "$dir")/Eager.image" && continue
+    test -f "$WORK/img/$dir/Eager.image" && continue
     m=${dir#*-}
-    mkdir -p "$(imgdir "$dir")" || exit 1
-    cp "$IMAGE" "$(imgdir "$dir")/Eager.image" || exit 1
-    if test -f "${IMAGE%.image}.changes"; then cp "${IMAGE%.image}.changes" "$(imgdir "$dir")/Eager.changes"; else : >"$(imgdir "$dir")/Eager.changes"; fi
-    for sources in "$(dirname "$IMAGE")"/*.sources; do
-	if test -f "$sources"; then ln -sf "$sources" "$(imgdir "$dir")/$(basename "$sources")"; fi
-    done
+    stage '' "$build"
     case $dir in
     before-*)
-	pharo "$dir" st --save --quit "$WORK/zz-probe.st" >"$WORK/$dir.load" 2>&1
+	pharo "$build" st --save --quit "$WORK/zz-probe.st" >"$WORK/$dir.load" 2>&1
 	if ! tr '\r' '\n' <"$WORK/$dir.load" | grep -q '^zz-probe 60$'; then
 	    echo "FAIL: loading the dummy package into $dir (see $WORK/$dir.load)" >&2
-	    rm -f "$(imgdir "$dir")/Eager.image"
 	    exit 1
 	fi ;;
     after-*)
 	(LAZY_ST_DIR=$ST LAZY_GROUPS=${EAGER_GROUPS:-Core}; export LAZY_ST_DIR LAZY_GROUPS
-	 pharo "$dir" st --save --quit "$ST/scripts/load.st") >"$WORK/$dir.load" 2>&1
+	 pharo "$build" st --save --quit "$ST/scripts/load.st") >"$WORK/$dir.load" 2>&1
 	if ! grep -q '^Lazy: loaded, ' "$WORK/$dir.load"; then
 	    echo "FAIL: loading lazy.st into $dir (see $WORK/$dir.load)" >&2
-	    rm -f "$(imgdir "$dir")/Eager.image"
 	    exit 1
+	fi
+	if test -n "$after_st"; then
+	    pharo "$build" st --save --quit "$after_st" >"$WORK/$dir.after" 2>&1
+	    if ! tr '\r' '\n' <"$WORK/$dir.after" | grep -q '^eager-after: ok'; then
+		echo "FAIL: $after_st in $dir (see $WORK/$dir.after)" >&2
+		exit 1
+	    fi
 	fi ;;
     esac
     # the probe class (M = 0: a save with nothing more)
@@ -216,46 +286,57 @@ for dir in $images; do
 	    echo "Stdio stdout nextPutAll: 'probe 0'; lf; flush."
 	fi
     } >"$WORK/probe-$m.st"
-    pharo "$dir" st --save --quit "$WORK/probe-$m.st" >"$WORK/$dir.probe" 2>&1
+    pharo "$build" st --save --quit "$WORK/probe-$m.st" >"$WORK/$dir.probe" 2>&1
     if ! tr '\r' '\n' <"$WORK/$dir.probe" | grep -q "^probe $m\$"; then
 	echo "FAIL: the probe class of $dir (see $WORK/$dir.probe)" >&2
-	rm -f "$(imgdir "$dir")/Eager.image"
 	exit 1
     fi
+    mkdir -p "$WORK/img/$dir" && mv "$build/Eager.image" "$build/Eager.changes" "$WORK/img/$dir/" || exit 1
 done
+rm -rf "$build"
 echo "image: $IMAGE"
 first=$(echo $layouts | awk '{ print $1 }')
-echo "vm: $VM_DIR/pharo, core ${core:-none}, $rounds rounds, layouts $layouts, $(git -C "$ST" log -1 --format=%h 2>/dev/null || echo 'lazy.st') $(tr '\r' '\n' <"$WORK/after-$first.load" 2>/dev/null | grep '^Lazy: loaded, ')"
+loaded=
+if test -f "$WORK/after-$first.load"; then loaded=$(tr '\r' '\n' <"$WORK/after-$first.load" | grep '^Lazy: loaded, '); fi
+echo "vm: $VM_DIR/pharo, core ${core:-none}, $rounds rounds, layouts $layouts, $(git -C "$ST" log -1 --format=%h 2>/dev/null || echo 'lazy.st') $loaded${after_st:+, after $after_st}${chosen:+, cells $chosen}"
+if test "$rounds" -eq 0; then
+    echo "images ready in $WORK/img"
+    exit 0
+fi
 
 measure() { # rounds file tag: time the cells (EAGER_CELLS) on every image, appending to file
     round=1
     while test $round -le "$1"; do
-	# (a rotating order: round r starts 3 (r - 1) images further)
+	# (a rotating order: round r starts 3 (r - 1) images further; a new place each round)
 	order=$(echo $images | awk -v r=$round '{ for (i = 0; i < NF; i++) printf "%s ", $(((i + (r - 1) * 3) % NF) + 1) }')
+	place=$(newplace)
+	echo "round $3$round: $(basename "$place")"
 	for dir in $order; do
 	    out=$WORK/$dir-$3$round.out
-	    pharo "$dir" st --quit "$ST/scripts/eager-regression.st" >"$out" 2>&1
+	    stage "$dir" "$place"
+	    pharo "$place" st --quit "$ST/scripts/eager-regression.st" >"$out" 2>&1
 	    if ! grep -q '^eager: done' "$out"; then
 		echo "FAIL: $dir round $3$round (see $out)" >&2
 		exit 1
 	    fi
 	    tr '\r' '\n' <"$out" | sed -n "s/^cell /$dir /p" >>"$2"
 	done
+	rm -rf "$place"
 	round=$((round + 1))
     done
 }
 
-: >"$WORK/cells.txt"
-rm -f "$WORK/confirm.txt"
-measure "$rounds" "$WORK/cells.txt" ''
+: >"$samples"
+rm -f "$confirmed"
+measure "$rounds" "$samples" ''
 if test "$confirm" -gt 0; then
-    report 0 "$WORK/cells.txt"
+    report 0 "$samples"
     if test -s "$WORK/marked"; then
 	echo "rerun of the marked cells: $confirm rounds"
-	: >"$WORK/confirm.txt"
+	: >"$confirmed"
 	EAGER_CELLS=$(cat "$WORK/marked")
 	export EAGER_CELLS
-	measure "$confirm" "$WORK/confirm.txt" c
+	measure "$confirm" "$confirmed" c
     fi
 fi
 final_report

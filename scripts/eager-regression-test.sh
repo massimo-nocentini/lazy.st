@@ -17,6 +17,13 @@
 #   geomean       every cell 3 % slower with lazy.st than the best layout
 #                 without it, but inside the spread of the layouts without
 #                 it (no cell marked): FAIL, on the geometric mean
+#   chosen        EAGER_CELLS set: the samples of 5 chosen cells
+#                 (chosen.txt), each 3 % slower as in geomean (geomean
+#                 1.03, no cell marked): PASS, the geomean not judged; the
+#                 whole run's cells.txt beside it, the geomean case's, is
+#                 kept and still FAILs without EAGER_CELLS
+#   chosen-marked EAGER_CELLS set, chosen.txt of 5 cells where one is 10 %
+#                 slower in every image with lazy.st: FAIL, on the cell
 #
 # Prints 'eager-regression-test: PASS' (status 0) or the failed cases
 # (status 1).  Works in a new directory of TMPDIR.
@@ -42,9 +49,9 @@ cells() {
 		printf "after-%s op%d Array %d %.4f\n", L[j], op, size, a } } }' >"$1"
 }
 
-# check <case> <expected PASS|FAIL> <expected text in the final line>
+# check <case> <expected PASS|FAIL> <expected text in the final line> [<EAGER_CELLS>]
 check() {
-    out=$(EAGER_REPORT=1 EAGER_WORK_DIR="$WORK/$1" sh "$DIR/eager-regression.sh" "$WORK" "$WORK/none.image")
+    out=$(EAGER_CELLS=${4:-} EAGER_REPORT=1 EAGER_WORK_DIR="$WORK/$1" sh "$DIR/eager-regression.sh" "$WORK" "$WORK/none.image")
     status=$?
     line=$(echo "$out" | tail -1)
     want=0
@@ -61,7 +68,7 @@ check() {
     echo "case $1: $line"
 }
 
-for c in equal one-cell confirmed cleared geomean; do mkdir -p "$WORK/$c" || exit 1; done
+for c in equal one-cell confirmed cleared geomean chosen chosen-marked; do mkdir -p "$WORK/$c" || exit 1; done
 cells "$WORK/equal/cells.txt" 1 1 0
 check equal PASS '150 cells, 0 marked'
 cells "$WORK/one-cell/cells.txt" 1.10 1 0
@@ -76,6 +83,17 @@ grep ' op7 Array 1000 ' "$WORK/cleared/confirm.txt" >"$WORK/cleared/c" && mv "$W
 check cleared PASS '150 cells, 0 marked'
 cells "$WORK/geomean/cells.txt" 1 1.03 0.10
 check geomean FAIL '0 marked'
+# the 5 cells op5..op9 Array 1000
+five='^[a-z]*-[0-9]* op[5-9] Array 1000 '
+cells "$WORK/chosen/cells.txt" 1 1.03 0.10
+grep "$five" "$WORK/chosen/cells.txt" >"$WORK/chosen/chosen.txt"
+check chosen PASS '5 chosen cells, 0 marked, worst 0.936 (op5 Array 1000), geomean after/before 1.0300 (not judged)' 'op5 Array 1000 |op6 Array 1000 |op7 Array 1000 |op8 Array 1000 |op9 Array 1000 '
+mv "$WORK/chosen" "$WORK/chosen-whole"
+check chosen-whole FAIL '150 cells, 0 marked'
+mkdir -p "$WORK/chosen-marked" || exit 1
+cells "$WORK/chosen-marked/c" 1.10 1 0
+grep "$five" "$WORK/chosen-marked/c" >"$WORK/chosen-marked/chosen.txt"
+check chosen-marked FAIL '5 chosen cells, 1 marked, worst 1.100 (op7 Array 1000)' 'op5 Array 1000 |op6 Array 1000 |op7 Array 1000 |op8 Array 1000 |op9 Array 1000 '
 
 rm -rf "$WORK"
 if test $failed = 0; then echo 'eager-regression-test: PASS'; else echo 'eager-regression-test: FAIL'; fi
