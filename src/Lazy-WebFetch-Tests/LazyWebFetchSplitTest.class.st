@@ -163,6 +163,22 @@ LazyWebFetchSplitTest >> testChunksAsTheyAreRead [
 ]
 
 { #category : 'tests' }
+LazyWebFetchSplitTest >> testFullChunksAreHandedOver [
+	"A chunk of a full read (16 KiB) is the buffer it was read into, handed over: the next read goes into a new buffer, so the chunks collected before keep their bytes"
+
+	| pieces chunks |
+	pieces := (1 to: 3) collect: [ :i | ((1 to: 16384) collect: [ :k | k + i \\ 256 ]) asByteArray ].
+	chunks := self chunksOf: pieces , { #[ 9 9 ] }.
+	self assert: chunks size equals: 4.
+	self assert: chunks allButLast equals: pieces.
+	self assert: chunks last equals: #[ 9 9 ].
+	self assert: (chunks asIdentitySet size) equals: 4.
+	chunks := (self sequence: #lazyChunks on: (LazyWebFetchPieces on: pieces)) cursor.
+	pieces do: [ :each | self assert: chunks next equals: each ].
+	self assert: chunks next isNil
+]
+
+{ #category : 'tests' }
 LazyWebFetchSplitTest >> testEdgeCases [
 	"Empty lines, a last line without LF, a CR without LF, the byte order mark, an empty body: at every cut"
 
