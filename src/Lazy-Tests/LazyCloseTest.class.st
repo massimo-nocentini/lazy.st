@@ -73,6 +73,23 @@ LazyCloseTest >> testCloseErrorAfterNormalEnd [
 ]
 
 { #category : 'tests' }
+LazyCloseTest >> testCloseErrorAfterNormalEndUnderTake [
+	"take: n over a source of fewer than n elements: the source ends normally, so the error of its close is signalled, by pull as by push, also when the source ends at the n-th pull (5 elements, take: 6); with exactly n elements take: stops early and ignores it"
+
+	#( 6 7 100 ) do: [ :count |
+		{ [ :seq | (seq take: count) asArray ]. [ :seq | (seq take: count) cursor upToEnd ] } do: [ :terminal |
+			| source |
+			source := self source closeError: LazyTestCloseError.
+			self should: [ terminal value: (source collect: [ :x | x ]) ] raise: LazyTestCloseError.
+			self assertReleasedOnce: source ] ].
+	{ [ :seq | (seq take: 5) asArray ]. [ :seq | (seq take: 5) cursor upToEnd ] } do: [ :terminal |
+		| source |
+		source := self source closeError: LazyTestCloseError.
+		self assert: (terminal value: (source collect: [ :x | x ])) equals: #( 1 2 3 4 5 ).
+		self assertReleasedOnce: source ]
+]
+
+{ #category : 'tests' }
 LazyCloseTest >> testCloseErrorIgnoredOnEarlyStop [
 	"take:, takeWhile: and zip: (when the other sequence ends first) close their source early, ignoring the errors of that close, by pull as by push"
 
