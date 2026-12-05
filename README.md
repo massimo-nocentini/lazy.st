@@ -79,8 +79,12 @@ Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`
   10, 1000 and 1,000,000 elements; `scripts/eager-regression.st`) on copies of an image without
   and with lazy.st, pinned to one core, in pairs of heap layouts that differ only by what was
   loaded with Metacello, a dummy package or lazy.st (on Cog any change to an image moves eager
-  timings by several per cent: the script's header says why), and flags a cell when the best
-  layout with lazy.st is more than 2 % slower than the slowest one without it.
+  timings by several per cent: the script's header says why; every image runs from a directory
+  whose path has the same length, since the path moves the heap too), and marks a cell when the
+  best layout with lazy.st is more than 2 % slower than the slowest one without it. Marked cells
+  are rerun (`EAGER_CONFIRM` rounds, 4 by default); the check fails when a cell is still marked
+  after its rerun or when the geometric mean of all cells is more than 2 % slower.
+  `scripts/eager-regression-test.sh` checks those verdicts on made-up timings.
 
 ## Changes
 
@@ -93,6 +97,11 @@ Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`
   (`LazyOpenedCursor`), `LazyGrowth`, `skipFailed:`/`skipFailed:do:`; the early stops of the pull
   path (`take:`, `takeWhile:`, `zip:`) ignore close errors as the push path does; tests over a fake
   batch source (`LazyFakeBatchSpec`), which also joins the sources of every stage test.
+- 2026-12-05: `take: n` over a source that ends at its n-th pull lets the chain close the source
+  normally, so its close errors are signalled by pull as by push (they were ignored by pull).
+- 2026-12-05: the eager regression check fails on a single eager operation that stays more than
+  2 % slower after a rerun (not only on the geometric mean), and runs every image from a path of
+  the same length.
 
 ## License
 

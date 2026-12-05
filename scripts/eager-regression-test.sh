@@ -1,0 +1,82 @@
+#!/bin/sh
+# eager-regression-test.sh - the verdicts of eager-regression.sh's report, on made-up timings
+#
+#   sh scripts/eager-regression-test.sh
+#
+# Runs the report of scripts/eager-regression.sh (EAGER_REPORT=1, no VM, no
+# image) over cells.txt and confirm.txt files written here: 150 cells, the
+# layouts 0 1 10, before and after, and checks the final line and the status:
+#
+#   equal         every cell the same in every image: PASS
+#   one-cell      one cell 10 % slower in every image with lazy.st, the
+#                 others equal (geomean 1.0006): FAIL, on the cell
+#   confirmed     the same, and a rerun (confirm.txt) where that cell is as
+#                 slow again: FAIL
+#   cleared       the same first rounds, and a rerun where that cell is
+#                 equal: PASS (a cell's time is its best sample)
+#   geomean       every cell 3 % slower with lazy.st than the best layout
+#                 without it, but inside the spread of the layouts without
+#                 it (no cell marked): FAIL, on the geometric mean
+#
+# Prints 'eager-regression-test: PASS' (status 0) or the failed cases
+# (status 1).  Works in a new directory of TMPDIR.
+
+DIR=$(cd "$(dirname "$0")" && pwd)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/lazy-eager-test.XXXXXX") || exit 1
+failed=0
+
+# cells <file> <slow-cell-factor> <after-factor> <before-spread>: the samples of 150 cells
+# (op0..op49 x 3 sizes), two samples per image; the cell 'op7 Array 1000' is multiplied by
+# <slow-cell-factor> in the after images; every after time by <after-factor>; the before
+# layouts 0, 1 and 10 by 1, 1 + <before-spread> / 2 and 1 + <before-spread>
+cells() {
+    awk -v slow="$2" -v aft="$3" -v spread="$4" 'BEGIN {
+	split("0 1 10", L, " ")
+	for (op = 0; op < 50; op++) for (s = 1; s <= 3; s++) {
+	    size = (s == 1 ? 10 : (s == 2 ? 1000 : 1000000)); base = 10 + op + s
+	    for (j = 1; j <= 3; j++) for (k = 0; k < 2; k++) {
+		b = base * (1 + spread * (j - 1) / 2) * (1 + k / 100)
+		a = base * aft * (1 + k / 100)
+		if (op == 7 && size == 1000) a = a * slow
+		printf "before-%s op%d Array %d %.4f\n", L[j], op, size, b
+		printf "after-%s op%d Array %d %.4f\n", L[j], op, size, a } } }' >"$1"
+}
+
+# check <case> <expected PASS|FAIL> <expected text in the final line>
+check() {
+    out=$(EAGER_REPORT=1 EAGER_WORK_DIR="$WORK/$1" sh "$DIR/eager-regression.sh" "$WORK" "$WORK/none.image")
+    status=$?
+    line=$(echo "$out" | tail -1)
+    want=0
+    if test "$2" = FAIL; then want=1; fi
+    case $line in
+    *": $2") ;;
+    *) echo "case $1: expected $2, got: $line"; failed=1; return ;;
+    esac
+    if test $status -ne $want; then echo "case $1: status $status, expected $want"; failed=1; return; fi
+    case $line in
+    *"$3"*) ;;
+    *) echo "case $1: expected '$3' in: $line"; failed=1; return ;;
+    esac
+    echo "case $1: $line"
+}
+
+for c in equal one-cell confirmed cleared geomean; do mkdir -p "$WORK/$c" || exit 1; done
+cells "$WORK/equal/cells.txt" 1 1 0
+check equal PASS '150 cells, 0 marked'
+cells "$WORK/one-cell/cells.txt" 1.10 1 0
+check one-cell FAIL '1 marked, worst 1.100 (op7 Array 1000)'
+cells "$WORK/confirmed/cells.txt" 1.10 1 0
+cells "$WORK/confirmed/confirm.txt" 1.10 1 0
+grep ' op7 Array 1000 ' "$WORK/confirmed/confirm.txt" >"$WORK/confirmed/c" && mv "$WORK/confirmed/c" "$WORK/confirmed/confirm.txt"
+check confirmed FAIL '1 marked, worst 1.100 (op7 Array 1000)'
+cells "$WORK/cleared/cells.txt" 1.10 1 0
+cells "$WORK/cleared/confirm.txt" 1 1 0
+grep ' op7 Array 1000 ' "$WORK/cleared/confirm.txt" >"$WORK/cleared/c" && mv "$WORK/cleared/c" "$WORK/cleared/confirm.txt"
+check cleared PASS '150 cells, 0 marked'
+cells "$WORK/geomean/cells.txt" 1 1.03 0.10
+check geomean FAIL '0 marked'
+
+rm -rf "$WORK"
+if test $failed = 0; then echo 'eager-regression-test: PASS'; else echo 'eager-regression-test: FAIL'; fi
+exit $failed
