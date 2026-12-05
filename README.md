@@ -66,6 +66,15 @@ the public `SimdCSVReader>>nextBatch`), the groups `SQLite` and `SimdCSV` add:
 (SimdCSVReader on: aStream) lazy.                         "once-only"
 ```
 
+With pcre2.st in the image (its `PCRE2MatchCursor`), the group `PCRE2` adds:
+
+```smalltalk
+((PCRE2 compile: '\d+') lazyMatchesIn: aString) first: 10.      "PCRE2Matches"
+(aRegex lazyMatchesIn: aSubject from: 100) collect: [ :m | m at: 1 ].
+((aRegex lazyRangesIn: aSubject) select: [ :r | r size > 3 ]) take: 5.   "Intervals"
+('a1b22c333' lazyMatchesOf: '\d+') count.                     "through PCRE2RegexCache"
+```
+
 `lazyQuery:` and `lazyRowsWith:` are re-iterable (each terminal runs the statement again;
 `lazyQuery:` takes a statement of the connection's cache for each cursor, while a prepared
 statement has one cursor at a time and signals `LazyCursorInUse` when it is opened inside its own
@@ -76,6 +85,15 @@ producer's own image code (SQL functions, collations, converters) runs up to a b
 consumer; an early stop closes the cursor or reader at once (another connection can then commit);
 a failure is signalled after the elements before it. `skipFailed:` skips SimdCSV's bad records;
 SQLite's cursor cannot skip (a failure resets its statement).
+
+The PCRE2 sequences are re-iterable: each terminal searches the subject again, as it is then (it
+is not copied), through a `PCRE2MatchCursor` whose batches grow from 16 matches a call of the
+plugin to 4096, so `take: 1000` makes 6 calls (0.30 ms on Cog against 0.99 ms for the
+non-local exit from `matchesIn:do:`, whose one call finds 4096 matches; 1.36 against 4.5 ms on
+WebAssembly), and a full walk costs what `matchesIn:do:` costs. A PCRE2 error after matches (a
+limit, the timeout) comes after them; the search cannot skip it. Time slices let other
+processes run between two calls; after an image restart the pattern is compiled again and an
+open cursor goes on from where it was.
 
 ## Loading
 
@@ -88,8 +106,10 @@ Metacello new
 
 Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`), `SQLite`
 (`Lazy-SQLite`, `Lazy-SQLite-Tests`), `SimdCSV` (`Lazy-SimdCSV`, `Lazy-SimdCSV-Tests`),
-`ProducerBenchmarks` (`Lazy-Producers-Benchmarks`), `default` (`Core` and `Tests`). The producer
-groups need sqlite.st and simdcsv.st in the image already (the baseline does not load them).
+`ProducerBenchmarks` (`Lazy-Producers-Benchmarks`), `PCRE2` (`Lazy-PCRE2`, `Lazy-PCRE2-Tests`),
+`PCRE2Benchmarks` (`Lazy-PCRE2-Benchmarks`), `default` (`Core` and `Tests`). The producer
+groups need sqlite.st, simdcsv.st and pcre2.st in the image already (the baseline does not load
+them).
 
 ## Scripts
 
@@ -109,6 +129,12 @@ groups need sqlite.st and simdcsv.st in the image already (the baseline does not
   push and by pull, against the producer's own `do:` and against eager `rowsOf:`/`upToEnd` then
   `select:`), early stops (`take: 1000`), the old space retained at 1e5 and 1e6 rows, and the failure
   after 999 rows at 1, 7, 256 and 4096 rows per batch; then the verdict of T1-T5 (`LAZY GATE:`).
+- `scripts/pcre2-bench.sh <vm-dir> <image>`: loads `Core`, `PCRE2` and `PCRE2Benchmarks` into a
+  copy of an image that has pcre2.st, and runs `LazyPCRE2Benchmark` pinned to one core
+  (`LAZY_CORE`, 41 by default): `\d+` over a million numbers, the first 1000 matches (by the
+  non-local exit from `matchesIn:do:`, the cursor, `take: 1000` of `lazyMatchesIn:` and of
+  `lazyRangesIn:`, against 1.31 ms on Cog and 4 ms on WebAssembly) and the full walk (lazy by push
+  and by pull, the cursor, against `matchesIn:do:` and eager `matchesIn:`: lazy within 1.10x).
 - `scripts/eager-regression.sh <vm-dir> <image>`: times Pharo's eager collection operations
   (`collect:`, `select:`, `reject:`, `detect:ifNone:`, `inject:into:`, `do:`, `with:collect:`,
   `first:`, `allSatisfy:` on Array, OrderedCollection, Interval, ByteString, Set, Dictionary of
@@ -166,6 +192,11 @@ groups need sqlite.st and simdcsv.st in the image already (the baseline does not
 - 2026-12-05: gate T4 judges the old space that the lazy pipelines retain after a full GC (at most
   1.2 times the one at a tenth of the rows, or 64 KiB more), not the growth of the heap, which free
   old space hid (a few bytes a row passed); `memoryOf:` answers it third.
+- 2026-12-05: `Lazy-PCRE2` (`PCRE2Regex>>lazyMatchesIn:`, `lazyMatchesIn:from:`, `lazyRangesIn:`,
+  `String>>lazyMatchesOf:`) with its tests, over pcre2.st's `PCRE2MatchCursor` (batches of 16
+  growing to 4096 matches); `LazyPCRE2Benchmark` and `scripts/pcre2-bench.sh` (`take: 1000` in
+  0.30 ms on Cog and 1.36 ms on WebAssembly, against 1.31 and 4 ms; a full walk at 1.0x
+  `matchesIn:do:`).
 
 ## License
 
