@@ -95,6 +95,38 @@ limit, the timeout) comes after them; the search cannot skip it. Time slices let
 processes run between two calls; after an image restart the pattern is compiled again and an
 open cursor goes on from where it was.
 
+With web-fetch.st (HTTP for Pharo on WebAssembly) in the image, the group `WebFetch` adds two
+once-only sequences over the body of a streaming request (`WebFetchBodyStream`):
+
+```smalltalk
+(WebFetch request: url) stream: [ :body | (body lazyLines select: [ :line | line beginsWith: 'data: ' ]) first: 10 ].
+(WebFetch request: url) stream: [ :body | body lazyChunks inject: 0 into: [ :sum :chunk | sum + chunk size ] ].
+```
+
+`lazyChunks` answers the bytes as the reads of the body deliver them (ByteArrays of at most 16 KiB);
+`lazyLines` splits them on LF and CR LF, also across chunks, and decodes each line as WHATWG's UTF-8
+decode does (as WebFetch's event sources and the browsers' `TextDecoder`: U+FFFD for a byte that is
+not UTF-8, a byte order mark at the start of what it reads dropped: the start of the body when
+nothing was read before); the last line without LF comes too. A line has at most 1 MiB before its LF
+(`lazyLinesMaxBytes: n` sets another limit): a longer one signals `LazyWebFetchLineTooLong` after
+the lines before it, without reading on, so a body without LF (binary data, a stream that never
+ends) fails instead of filling memory. One `nextBatch` of the lines reads as many chunks as its next
+line spans (it cannot answer a part of a line), the one exception to one read per `nextBatch`. Both
+read from where the stream is, and close it when they end: at the end of the body the call finishes,
+while an early stop (`take: 3`), an error or `terminate` aborts it, and the host stops reading. The
+request is never made again: a second terminal of the same sequence signals `LazyAlreadyConsumed`,
+and a new `lazyLines` or `lazyChunks` of the same stream reads on from where it is (nothing after
+the end; `WebFetchAborted` once an early stop closed it). After a save and a restart, a cursor
+answers what it holds, then signals `WebFetchSessionEnded` (WebFetch's error for a call of an ended
+session). When no byte is there, `nextBatch` waits inside the body stream's read, on the semaphore
+of its call that the host signals, so the process sleeps while the others run (on WebAssembly the VM
+returns to the JavaScript event loop); nothing polls. In the UI process that wait freezes the UI, as
+a blocking read does: fork the pipeline. Inside an FFI callback a read that would wait signals
+`WebFetchInCallback` (bytes already there are read): a terminal then aborts the call while it
+unwinds, and a `cursor` stays open and reads on after the callback. WebFetch reads over the network
+only on WebAssembly: natively its requests signal `WebFetchUnavailable`, and the tests use the fake
+host of WebFetch's own tests.
+
 ## Loading
 
 ```smalltalk
@@ -107,15 +139,31 @@ Metacello new
 Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`), `SQLite`
 (`Lazy-SQLite`, `Lazy-SQLite-Tests`), `SimdCSV` (`Lazy-SimdCSV`, `Lazy-SimdCSV-Tests`),
 `ProducerBenchmarks` (`Lazy-Producers-Benchmarks`), `PCRE2` (`Lazy-PCRE2`, `Lazy-PCRE2-Tests`),
-`PCRE2Benchmarks` (`Lazy-PCRE2-Benchmarks`), `default` (`Core` and `Tests`). The producer
-groups need sqlite.st, simdcsv.st and pcre2.st in the image already (the baseline does not load
-them).
+`PCRE2Benchmarks` (`Lazy-PCRE2-Benchmarks`), `WebFetch` (`Lazy-WebFetch`, `Lazy-WebFetch-Tests`),
+`default` (`Core` and `Tests`). The producer groups need sqlite.st, simdcsv.st, pcre2.st and
+web-fetch.st (its packages `WebFetch` and `WebFetch-Tests`) in the image already (the baseline does
+not load them).
 
 ## Scripts
 
 - `scripts/run-tests.sh <vm-dir> <image>`: loads `Core` and `Tests` into a copy of the image
   (`scripts/load.st`, with its checks) and runs the tests (`scripts/run-tests.st`); `<vm-dir>`
   is a native VM directory or the `node/` directory of a WebAssembly build.
+- `scripts/webfetch-lane.sh <wasm-dir> <image> <pharo-vm>`: `Lazy-WebFetch` on the WebAssembly VM
+  of node (`<wasm-dir>/node/pharo` of a pharo-vm build with WebFetch and the FFI), against the server
+  of the VM's lane 81 (`<pharo-vm>/tests/wasm/lib/fetch-http.mjs`): `run-tests.sh` with the groups
+  `Core Tests WebFetch` over an image with web-fetch.st (all tests pass and none is skipped: the live
+  tests `LazyWebFetchLiveTest` go to the server), then `scripts/webfetch-callback.st`, the sequences
+  while a real FFI callback runs (`lazy callback: N of N`). `run-tests.st` prints the skipped tests
+  and gives the live tests the server of `WEB_FETCH_SERVER` or of the file `webfetch.lane`.
+- `scripts/webfetch-bench.st` (run with `st --quit` in an image with web-fetch.st, pinned with
+  taskset): WebFetch's eager reads of one body (`upToEnd`, `next:` 16 KiB at a time, `upToEnd` then
+  decoded `lines`) and, when `Lazy-WebFetch` is loaded, `lazyChunks` and `lazyLines`, best of
+  `LAZY_SAMPLES`; over the live server (WebAssembly, `/n?n=LAZY_BENCH_BYTES`) or the fake host of
+  WebFetch's tests (natively: 8 MiB of 64-byte ASCII lines). To see that loading lazy.st changes
+  none of WebFetch's eager reads, compare several images with and without it (layout pairs, as
+  `scripts/eager-regression.sh` builds them), interleaved and run from one folder: one image of each
+  differs by several percent from its memory layout alone.
 - `scripts/bench.sh <vm-dir> <image>`: loads `Core` and `Benchmarks` into a copy of the image and
   runs `LazyBenchmark` pinned to one core (`LAZY_CORE`, 41 by default): the pipeline
   `collect:`/`select:` over a million integers, summed whole (W1) or after `take: 1000` (W2), by
@@ -197,6 +245,18 @@ them).
   growing to 4096 matches); `LazyPCRE2Benchmark` and `scripts/pcre2-bench.sh` (`take: 1000` in
   0.30 ms on Cog and 1.36 ms on WebAssembly, against 1.31 and 4 ms; a full walk at 1.0x
   `matchesIn:do:`).
+- 2026-12-05: `Lazy-WebFetch` (`WebFetchBodyStream>>lazyChunks`, `lazyLines`: once-only, waiting
+  inside `nextBatch` on the semaphore of the call, refused in an FFI callback) with its tests (the
+  fake host natively and on WebAssembly, the live server of lane 81 on node);
+  `scripts/webfetch-lane.sh`, `scripts/webfetch-callback.st`; `run-tests.st` prints skipped tests.
+- 2026-12-05: `scripts/webfetch-bench.st`: WebFetch's eager reads with and without lazy.st, and the
+  lazy ones.
+- 2026-12-05: `lazyLines` splits a short read in a copy of its size: its searches no longer run over
+  the 16 KiB buffer, so a chunk costs its size (64 KiB in 64-byte reads: 36.8 -> 1.19 ms on Cog).
+- 2026-12-05: `lazyLines` lines have at most 1 MiB, `lazyLinesMaxBytes:` sets another limit; a
+  longer line signals `LazyWebFetchLineTooLong` (a body without LF no longer fills memory).
+- 2026-12-05: README: a byte order mark, a second sequence of one stream, the restart path
+  (`LazyWebFetchTest>>testRestartEndsTheSequence`), comparing images by layout pairs.
 
 ## License
 
