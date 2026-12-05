@@ -1,0 +1,65 @@
+"
+I am the source of `SimdCSV lazyRecordsFrom: aSource configure: aBlock`: the records of a new `SimdCSVReader` on aSource, which aBlock configures (`aBlock value: reader`: fields, converters, header, dialect, `batchBytes:`...), read through its batch source protocol (`nextBatch`, `close`, `canSkipFailed`, `skipFailed`).
+
+- Over a String, a ByteArray or a FileReference I am re-iterable: each terminal makes and configures a new reader, and closes it when it ends or stops early.
+- Over a stream I am once-only: the stream is consumed by reading, and the reader closes it, so a second terminal signals `LazyAlreadyConsumed`.
+
+The records come a batch at a time (the reader's `firstBatchBytes`, 64 KiB, growing to its `batchBytes`), so its converters run up to a batch ahead of the consumer. A record that cannot be read is signalled after the records before it, at the pull that reaches it, and `skipFailed: SimdCSVError` (or any of its subclasses) passes it, as the reader's `skipFailedRecord` does.
+"
+Class {
+	#name : 'LazySimdCSVRecords',
+	#superclass : 'LazyOpeningSource',
+	#instVars : [
+		'source',
+		'configure',
+		'opened',
+		'consumer'
+	],
+	#category : 'Lazy-SimdCSV',
+	#package : 'Lazy-SimdCSV'
+}
+
+{ #category : 'instance creation' }
+LazySimdCSVRecords class >> on: aSource configure: aBlock [
+
+	^ self new setSource: aSource configure: aBlock
+]
+
+{ #category : 'testing' }
+LazySimdCSVRecords >> isReiterable [
+	"Whether each terminal can read my source again: a String, a ByteArray or a file, not a stream"
+
+	^ source isString or: [ (source isMemberOf: ByteArray) or: [ source isKindOf: AbstractFileReference ] ]
+]
+
+{ #category : 'private' }
+LazySimdCSVRecords >> openReader [
+	"A new SimdCSVReader on my source, configured; for a stream, once"
+
+	| reader |
+	self isReiterable ifFalse: [
+		opened ifTrue: [ ^ LazyAlreadyConsumed new sequence: self consumer: consumer; signal ].
+		opened := true.
+		consumer := LazyAlreadyConsumed terminalIn: thisContext ].
+	reader := SimdCSVReader on: source.
+	[ configure value: reader ] ifCurtailed: [ reader close ].
+	^ reader
+]
+
+{ #category : 'printing' }
+LazySimdCSVRecords >> printRecipeOn: aStream [
+
+	aStream
+		nextPutAll: 'SimdCSV lazyRecordsFrom: ';
+		nextPutAll: (source printStringLimitedTo: 40);
+		nextPutAll: ' configure: [...]'
+]
+
+{ #category : 'initialization' }
+LazySimdCSVRecords >> setSource: aSource configure: aBlock [
+
+	source := aSource.
+	configure := aBlock.
+	opened := false.
+	self setBlock: [ self openReader ] kind: #batch
+]

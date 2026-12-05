@@ -21,7 +21,7 @@ the packages add to a class of another package has a selector that begins with `
 Sources: `aCollection lazy`, `aStream lazy` (once-only), `anInteger lazyFrom`, and
 `LazySequence on:`, `fromStream:`, `generate:` (`[ :end | ... the next element, or end ]`),
 `iterate:from:`, `from:`, `from:by:`, `repeat:`, `repeat:times:`, `opening:`, `openingCursor:`,
-`empty`, `concat:`.
+`fromBatchSource:`, `fromCursor:` (once-only), `empty`, `concat:`.
 
 Stages (each answers a new sequence): `collect:`, `select:`, `reject:`, `take:`, `takeWhile:`,
 `drop:`, `dropWhile:`, `flatCollect:`, `withIndexCollect:`, `zip:`, `zip:with:`, `,`, `chunked:`,
@@ -38,7 +38,8 @@ Native sources: `LazySequence opening: aBlock` reads the batch source that `aBlo
 each terminal (`nextBatch`: a non-empty collection of the next elements, or nil at the end, a
 failure signalled at the call that reaches the failed element; `close`; optionally
 `canSkipFailed`/`skipFailed`), through `LazyBatchCursor`; `openingCursor: aBlock` reads an object
-with `next` (nil at the end) and `close`. The producers' `Lazy-` packages build on them.
+with `next` (nil at the end) and `close`; `fromBatchSource:` and `fromCursor:` read such an object
+that exists already, once. The producers' `Lazy-` packages build on them.
 `LazyGrowth` is a batch-size policy (16, doubling, up to a cap) that a producer may copy.
 `skipFailed: exceptions do: aBlock` skips the failures of such sources when they can skip them
 (never the errors of the stages' blocks).
@@ -50,6 +51,32 @@ terminals such as `isEmpty` consume them: use one cursor), errors (`LazyError` f
 close errors ignored while the stack unwinds and on an early stop, signalled after a normal end),
 and infinite sources (no hidden limit).
 
+## Producers
+
+With sqlite.st and simdcsv.st in the image (their batch source protocol: `SQLiteCursor>>nextBatch`,
+the public `SimdCSVReader>>nextBatch`), the groups `SQLite` and `SimdCSV` add:
+
+```smalltalk
+((db lazyQuery: 'SELECT x, y FROM t') select: [ :row | (row at: 1) odd ]) first: 10.
+(db lazyQuery: 'SELECT * FROM t WHERE x > ?' with: { 5 }) collect: [ :row | row at: 2 ].
+(aStatement lazyRowsWith: #()) count.
+(db query: 'SELECT x FROM t') lazy.                       "once-only, from where the cursor is"
+((SimdCSV lazyRecordsFrom: 'data.csv' asFileReference configure: [ :reader |
+    reader skipHeader; addIntegerField; addField ]) select: [ :record | (record at: 1) > 10 ]) asArray.
+(SimdCSVReader on: aStream) lazy.                         "once-only"
+```
+
+`lazyQuery:` and `lazyRowsWith:` are re-iterable (each terminal runs the statement again;
+`lazyQuery:` takes a statement of the connection's cache for each cursor, while a prepared
+statement has one cursor at a time and signals `LazyCursorInUse` when it is opened inside its own
+iteration). `lazyRecordsFrom:configure:` is re-iterable over a String, a ByteArray or a file (a new
+reader, configured again, for each terminal) and once-only over a stream. Rows and records come a
+batch at a time (256 rows per batch for SQLite, 64 KiB growing to 1 MiB for SimdCSV), so the
+producer's own image code (SQL functions, collations, converters) runs up to a batch ahead of the
+consumer; an early stop closes the cursor or reader at once (another connection can then commit);
+a failure is signalled after the elements before it. `skipFailed:` skips SimdCSV's bad records;
+SQLite's cursor cannot skip (a failure resets its statement).
+
 ## Loading
 
 ```smalltalk
@@ -59,8 +86,10 @@ Metacello new
 	load: #( 'Core' )
 ```
 
-Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`), `default`
-(`Core` and `Tests`).
+Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`), `SQLite`
+(`Lazy-SQLite`, `Lazy-SQLite-Tests`), `SimdCSV` (`Lazy-SimdCSV`, `Lazy-SimdCSV-Tests`),
+`ProducerBenchmarks` (`Lazy-Producers-Benchmarks`), `default` (`Core` and `Tests`). The producer
+groups need sqlite.st and simdcsv.st in the image already (the baseline does not load them).
 
 ## Scripts
 
@@ -73,6 +102,13 @@ Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`
   pull (`cursor`, `next`) and push (`do:`, `inject:into:`), against a loop that calls the same
   blocks, Pharo's eager `collect:`/`select:`, and the numbers that the design's prototype measured
   on the same kind of VM.
+- `scripts/producer-bench.sh <vm-dir> <image>`: loads `Core` and `ProducerBenchmarks` into a copy
+  of an image that has sqlite.st and simdcsv.st, and runs `LazyProducerBenchmark` pinned to one
+  core (`LAZY_CORE`, 41 by default): the gate G-L of the design. Over a file database of a million
+  rows and the same rows as 25.4 MB of CSV: full scans through `select:`/`inject:into:` (lazy, by
+  push and by pull, against the producer's own `do:` and against eager `rowsOf:`/`upToEnd` then
+  `select:`), early stops (`take: 1000`), the heap growth at 1e5 and 1e6 rows, and the failure
+  after 999 rows at 1, 7, 256 and 4096 rows per batch; then the verdict of T1-T5 (`LAZY GATE:`).
 - `scripts/eager-regression.sh <vm-dir> <image>`: times Pharo's eager collection operations
   (`collect:`, `select:`, `reject:`, `detect:ifNone:`, `inject:into:`, `do:`, `with:collect:`,
   `first:`, `allSatisfy:` on Array, OrderedCollection, Interval, ByteString, Set, Dictionary of
@@ -114,6 +150,11 @@ Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`
   cells, and each cell on its own (machine code thrown away before it, at timingPriority - 1);
   a run of chosen cells (`EAGER_CELLS`) no longer fails on their geometric mean nor
   overwrites the whole run's samples; `EAGER_AFTER_ST`; `EAGER_ROUNDS=0` builds the images only.
+- 2026-12-05: `Lazy-SQLite` (`lazyQuery:`, `lazyQuery:with:`, `lazyRowsWith:`, `SQLiteCursor>>lazy`)
+  and `Lazy-SimdCSV` (`lazyRecordsFrom:`, `lazyRecordsFrom:configure:`, `SimdCSVReader>>lazy`) with
+  their tests; `LazySequence fromBatchSource:`/`fromCursor:` (once-only native sources);
+  `LazyProducerBenchmark` and `scripts/producer-bench.sh` (the gate G-L: T1, T2, T4, T5 pass on
+  Cog and WebAssembly; T3 fails, as the producer's own early stop over the same 2000 rows does).
 
 ## License
 

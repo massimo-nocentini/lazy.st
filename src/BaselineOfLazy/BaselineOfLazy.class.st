@@ -6,11 +6,14 @@ The baseline of Lazy (lazy.st): opt-in lazy sequences for Pharo 12 to 15. `aColl
 - `Core` (the package `Lazy`: the sequences, their sources, stages and terminals, the cursors and the errors);
 - `Tests` (`Lazy-Tests`);
 - `Benchmarks` (`Lazy-Benchmarks`: `LazyBenchmark`, the pipelines of the design study against its prototype's numbers);
+- `SQLite` (`Lazy-SQLite`: `SQLiteConnection>>lazyQuery:`, `lazyQuery:with:`, `SQLiteStatement>>lazyRowsWith:`, `SQLiteCursor>>lazy`; and `Lazy-SQLite-Tests`);
+- `SimdCSV` (`Lazy-SimdCSV`: `SimdCSV class>>lazyRecordsFrom:`, `lazyRecordsFrom:configure:`, `SimdCSVReader>>lazy`; and `Lazy-SimdCSV-Tests`);
+- `ProducerBenchmarks` (`Lazy-Producers-Benchmarks`: `LazyProducerBenchmark`, the pipelines and the gate G-L of the design over SQLite and SimdCSV);
 - `default` loads `Core` and `Tests`.
 
 ## Dependencies
 
-None: the packages need nothing but the stock images.
+`Core`, `Tests` and `Benchmarks` need nothing but the stock images. `SQLite` needs sqlite.st (with `SQLiteCursor>>nextBatch`, its batch source protocol) and `SimdCSV` needs simdcsv.st (with the public `SimdCSVReader>>nextBatch`) already in the image, as in the batteries image: the baseline does not load them, and the producers' repositories do not depend on this one.
 "
 Class {
 	#name : 'BaselineOfLazy',
@@ -26,10 +29,18 @@ BaselineOfLazy >> baseline: spec [
 		spec
 			package: 'Lazy';
 			package: 'Lazy-Tests' with: [ spec requires: #( 'Lazy' ) ];
-			package: 'Lazy-Benchmarks' with: [ spec requires: #( 'Lazy' ) ].
+			package: 'Lazy-Benchmarks' with: [ spec requires: #( 'Lazy' ) ];
+			package: 'Lazy-SQLite' with: [ spec requires: #( 'Lazy' ) ];
+			package: 'Lazy-SQLite-Tests' with: [ spec requires: #( 'Lazy-SQLite' ) ];
+			package: 'Lazy-SimdCSV' with: [ spec requires: #( 'Lazy' ) ];
+			package: 'Lazy-SimdCSV-Tests' with: [ spec requires: #( 'Lazy-SimdCSV' ) ];
+			package: 'Lazy-Producers-Benchmarks' with: [ spec requires: #( 'Lazy-SQLite' 'Lazy-SimdCSV' ) ].
 		spec
 			group: 'Core' with: #( 'Lazy' );
 			group: 'Tests' with: #( 'Lazy-Tests' );
 			group: 'Benchmarks' with: #( 'Lazy-Benchmarks' );
+			group: 'SQLite' with: #( 'Lazy-SQLite' 'Lazy-SQLite-Tests' );
+			group: 'SimdCSV' with: #( 'Lazy-SimdCSV' 'Lazy-SimdCSV-Tests' );
+			group: 'ProducerBenchmarks' with: #( 'Lazy-Producers-Benchmarks' );
 			group: 'default' with: #( 'Core' 'Tests' ) ]
 ]

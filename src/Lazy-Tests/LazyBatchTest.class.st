@@ -270,6 +270,45 @@ LazyBatchTest >> testOpeningIsReiterable [
 ]
 
 { #category : 'tests' }
+LazyBatchTest >> testOnceOnlySources [
+	"fromBatchSource: and fromCursor: read a source that exists from where it is, once: the first terminal closes it (also on an early stop), and a second one signals LazyAlreadyConsumed, which names the first"
+
+	{
+		{
+			[ :source | LazySequence fromBatchSource: source ].
+			[ :source | source nextBatch ].
+			#( 3 4 ) }.
+		{
+			[ :source | LazySequence fromCursor: source ].
+			[ :source | source next ].
+			#( 2 3 ) } } do: [ :case |
+		| wrap spec source seq consumer |
+		wrap := case first.
+		spec := self spec.
+		source := spec open.
+		case second value: source.
+		seq := wrap value: source.
+		self assert: (seq printString endsWith: ' lazy)').
+		self assert: spec opens equals: 1.
+		self assert: (seq take: 2) asArray equals: case third.
+		self assert: source isClosed.
+		self assert: spec isReleased.
+		consumer := [
+		            seq count.
+		            nil ]
+			            on: LazyAlreadyConsumed
+			            do: [ :error | error return: error consumer ].
+		self assert: consumer equals: #asArray.
+		self should: [ seq cursor ] raise: LazyAlreadyConsumed.
+		self assert: spec closes equals: 1.
+		spec := self spec.
+		seq := wrap value: spec open.
+		self assert: seq asArray equals: #( 1 2 3 4 5 6 ).
+		self assert: spec isReleased.
+		self should: [ seq asArray ] raise: LazyAlreadyConsumed ]
+]
+
+{ #category : 'tests' }
 LazyBatchTest >> testSkipContinues [
 
 	self makers do: [ :make |

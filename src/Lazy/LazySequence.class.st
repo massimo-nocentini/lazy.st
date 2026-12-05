@@ -5,7 +5,7 @@ I am a lazy sequence: a recipe of a source and stages that computes its elements
 	(LazySequence from: 1) collect: [ :x | x * x ]
 	aReadStream lazy
 
-Sources (`aCollection lazy`, `aStream lazy`, `anInteger lazyFrom`, and my class side: `on:`, `fromStream:`, `generate:`, `iterate:from:`, `from:`, `from:by:`, `repeat:`, `repeat:times:`, `opening:`, `openingCursor:`, `empty`, `concat:`). Stages, each answering a new sequence and leaving me unchanged: `collect:`, `select:`, `reject:`, `take:`, `takeWhile:`, `drop:`, `dropWhile:`, `flatCollect:`, `withIndexCollect:`, `zip:`, `zip:with:`, `,`, `chunked:`, `tap:`, `skipFailed:`, `skipFailed:do:`. Terminals: `do:`, `asArray`, `asOrderedCollection`, `as:`, `inject:into:`, `detect:`, `detect:ifNone:`, `anySatisfy:`, `allSatisfy:`, `noneSatisfy:`, `first`, `first:`, `ifEmpty:`, `isEmpty`, `notEmpty`, `count`, `count:`, `sum`, `sum:`, `max`, `min`, `includes:`, and `cursor` (a `LazyCursor`, for `next` one element at a time).
+Sources (`aCollection lazy`, `aStream lazy`, `anInteger lazyFrom`, and my class side: `on:`, `fromStream:`, `generate:`, `iterate:from:`, `from:`, `from:by:`, `repeat:`, `repeat:times:`, `opening:`, `openingCursor:`, `fromBatchSource:`, `fromCursor:`, `empty`, `concat:`). Stages, each answering a new sequence and leaving me unchanged: `collect:`, `select:`, `reject:`, `take:`, `takeWhile:`, `drop:`, `dropWhile:`, `flatCollect:`, `withIndexCollect:`, `zip:`, `zip:with:`, `,`, `chunked:`, `tap:`, `skipFailed:`, `skipFailed:do:`. Terminals: `do:`, `asArray`, `asOrderedCollection`, `as:`, `inject:into:`, `detect:`, `detect:ifNone:`, `anySatisfy:`, `allSatisfy:`, `noneSatisfy:`, `first`, `first:`, `ifEmpty:`, `isEmpty`, `notEmpty`, `count`, `count:`, `sum`, `sum:`, `max`, `min`, `includes:`, and `cursor` (a `LazyCursor`, for `next` one element at a time).
 
 How I run:
 
@@ -17,7 +17,7 @@ How I run:
 - I have no `size`: `count` says that it iterates.
 - `first` and `max`/`min`/`sum` of an empty sequence signal `CollectionIsEmpty`, `detect:` without a match `NotFound`; `first: n` answers at most n elements (an Array), `sum:` of an empty sequence 0, as Collection's does.
 
-Once-only sources. A source that wraps an object that already exists and is consumed by reading (`aStream lazy`, `LazySequence fromStream:`, and the native cursors of the `Lazy-` packages) can be opened once: a second terminal signals `LazyAlreadyConsumed`, which names the terminal that consumed it. A probing terminal consumes it too: after `seq isEmpty`, `seq do: [ ... ]` signals. Probe and read with one cursor instead:
+Once-only sources. A source that wraps an object that already exists and is consumed by reading (`aStream lazy`, `LazySequence fromStream:`, `fromBatchSource:`, `fromCursor:`, and the native cursors of the `Lazy-` packages: `aSQLiteCursor lazy`, `aSimdCSVReader lazy`) can be opened once: a second terminal signals `LazyAlreadyConsumed`, which names the terminal that consumed it. A probing terminal consumes it too: after `seq isEmpty`, `seq do: [ ... ]` signals. Probe and read with one cursor instead:
 
 	| c |
 	c := seq cursor.
@@ -65,6 +65,20 @@ LazySequence class >> from: aNumber by: aStep [
 	"aNumber, aNumber + aStep, aNumber + aStep + aStep, ...: infinite"
 
 	^ LazyIterateSource new setSeed: aNumber step: aStep
+]
+
+{ #category : 'sources' }
+LazySequence class >> fromBatchSource: aBatchSource [
+	"The elements of aBatchSource, a batch source that exists already (as for opening:: nextBatch, close, optionally canSkipFailed and skipFailed), from where it is: a once-only source, which the first terminal reads and closes"
+
+	^ LazyOnceOnlySource new setSource: aBatchSource kind: #batch
+]
+
+{ #category : 'sources' }
+LazySequence class >> fromCursor: anObject [
+	"The values of next of anObject, an object that exists already (as for openingCursor:: next, nil at the end, and close), from where it is: a once-only source, which the first terminal reads and closes"
+
+	^ LazyOnceOnlySource new setSource: anObject kind: #cursor
 ]
 
 { #category : 'sources' }
