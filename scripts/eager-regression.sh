@@ -64,16 +64,23 @@
 # seconds takes one sample a round: see eager-regression.st).  It prints the
 # table
 #
-#   operation class size best-bef worst-bef best-aft worst-aft aft/bef verdict
+#   operation class size best-bef worst-bef best-aft worst-aft aft/bef pairs
 #
 # in nanoseconds per element, where aft/bef is best-after / best-before and
-# verdict is best-after / worst-before, with a '<' when it is above
-# EAGER_LIMIT (1.02): the best layout with lazy.st is slower than the slowest
-# layout without it (a cell is marked).  Then, for each M, the geometric mean
-# of after-M / before-M over the cells, the EAGER_CELLS value of the marked
-# cells, and
+# pairs the number of layouts M where after-M is slower than before-M by more
+# than half the limit, with a '<' (a marked cell) when aft/bef is above
+# EAGER_LIMIT (1.02) and every layout's after-M is slower than its before-M by
+# more than half of it (1.01).  A slowdown of one operation shows in each
+# pair of images that differ only by what was loaded, while the luck of a
+# layout moves one pair, not all of them the same way (on the samples of two
+# runs of 150 cells, Pharo 15 batteries on Cog, a pair threshold of 1.00
+# marked 5 cells of each, 1.01 one); comparing
+# the best after with the slowest before instead (as this script did) let a
+# slowdown smaller than the spread of the before layouts (5-30 % on some
+# cells) pass unmarked.  Then, for each M, the geometric mean of after-M /
+# before-M over the cells, the EAGER_CELLS value of the marked cells, and
 #
-#   eager: <n> cells, <m> marked, worst <verdict> (<cell>), geomean after/before <g>: PASS|FAIL
+#   eager: <n> cells, <m> marked, worst <aft/bef> (<cell>), geomean after/before <g>: PASS|FAIL
 #
 # where g is the geometric mean over every cell of best-after / best-before.
 #
@@ -163,27 +170,28 @@ for m in $layouts; do images="$images before-$m after-$m"; done
 
 report() { # final files...: the table and the verdict of the cells of files; the marked cells go to $WORK/marked
 final=$1; shift
-awk -v limit="$limit" -v layouts="$layouts" -v final="$final" -v marked="$WORK/marked" -v chosen="${chosen:+1}" '
+awk -v limit="$limit" -v pairLimit="$(echo "$limit" | awk '{ print 1 + ($1 - 1) / 2 }')" -v layouts="$layouts" -v final="$final" -v marked="$WORK/marked" -v chosen="${chosen:+1}" '
     { key = $2 " " $3 " " $4; t = $5 + 0
       if (!(key in seen)) { seen[key] = 1; order[++n] = key }
       k = $1 SUBSEP key; if (!(k in best) || t < best[k]) best[k] = t }
     END {
       if (n == 0) { printf "" > marked; print "eager: no cell measured: FAIL"; exit 1 }
       nl = split(layouts, L, " ")
-      printf "%-15s %-17s %7s %9s %9s %9s %9s %7s %7s\n", "operation", "class", "size", "best-bef", "worst-bef", "best-aft", "worst-aft", "aft/bef", "verdict"
+      printf "%-15s %-17s %7s %9s %9s %9s %9s %7s %5s\n", "operation", "class", "size", "best-bef", "worst-bef", "best-aft", "worst-aft", "aft/bef", "pairs"
       worst = 0; above = 0; g = 0; rerun = ""
       for (i = 1; i <= n; i++) {
         k = order[i]; split(k, f, " ")
-        bb = 1e30; wb = 0; ba = 1e30; wa = 0
+        bb = 1e30; wb = 0; ba = 1e30; wa = 0; slower = 0
         for (j = 1; j <= nl; j++) {
           v = best["before-" L[j] SUBSEP k]; if (v < bb) bb = v; if (v > wb) wb = v
-          v = best["after-" L[j] SUBSEP k]; if (v < ba) ba = v; if (v > wa) wa = v
-          pg[j] += log(best["after-" L[j] SUBSEP k] / best["before-" L[j] SUBSEP k]) }
-        r = ba / wb; g += log(ba / bb)
+          w = best["after-" L[j] SUBSEP k]; if (w < ba) ba = w; if (w > wa) wa = w
+          if (w > v * pairLimit) slower++
+          pg[j] += log(w / v) }
+        r = ba / bb; g += log(r)
         flag = ""
-        if (r > limit) { above++; flag = " <"; rerun = rerun (rerun == "" ? "" : "|") k " " }
+        if (r > limit && slower == nl) { above++; flag = " <"; rerun = rerun (rerun == "" ? "" : "|") k " " }
         if (r > worst) { worst = r; worstKey = k }
-        printf "%-15s %-17s %7s %9.3f %9.3f %9.3f %9.3f %7.3f %7.3f%s\n", f[1], f[2], f[3], bb, wb, ba, wa, ba / bb, r, flag
+        printf "%-15s %-17s %7s %9.3f %9.3f %9.3f %9.3f %7.3f %3d/%d%s\n", f[1], f[2], f[3], bb, wb, ba, wa, r, slower, nl, flag
       }
       for (j = 1; j <= nl; j++) printf "layout %s: geomean after/before %.4f\n", L[j], exp(pg[j] / n)
       printf "%s", rerun > marked

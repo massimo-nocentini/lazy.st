@@ -116,7 +116,8 @@ groups need sqlite.st and simdcsv.st in the image already (the baseline does not
   and with lazy.st, pinned to one core, in pairs of heap layouts that differ only by what was
   loaded with Metacello, a dummy package or lazy.st (on Cog any change to an image moves eager
   timings by several per cent: the script's header says why), and marks a cell when the best
-  layout with lazy.st is more than 2 % slower than the slowest one without it. Every image is
+  layout with lazy.st is more than 2 % slower than the best one without it and, in every pair
+  of layouts, the one with lazy.st is more than 1 % slower than the one without. Every image is
   built in one directory and runs from one directory per round, emptied and given a fresh copy
   of the image before each run, with a new random name each round: the path and what earlier
   runs left beside an image (`pharo-local`) move eager timings too; each cell runs on its own
@@ -155,6 +156,10 @@ groups need sqlite.st and simdcsv.st in the image already (the baseline does not
   their tests; `LazySequence fromBatchSource:`/`fromCursor:` (once-only native sources);
   `LazyProducerBenchmark` and `scripts/producer-bench.sh` (the gate G-L: T1, T2, T4, T5 pass on
   Cog and WebAssembly; T3 fails, as the producer's own early stop over the same 2000 rows does).
+- 2026-12-05: the eager regression check marks a cell when the best layout with lazy.st is more
+  than 2 % slower than the best one without it and every pair of layouts is more than 1 % slower
+  (it compared the best with the slowest layout without lazy.st, so a slowdown of one operation
+  smaller than the spread of the layouts, 5-30 % on some cells, was never marked).
 
 ## License
 

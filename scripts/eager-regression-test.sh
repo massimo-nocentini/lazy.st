@@ -17,6 +17,14 @@
 #   geomean       every cell 3 % slower with lazy.st than the best layout
 #                 without it, but inside the spread of the layouts without
 #                 it (no cell marked): FAIL, on the geometric mean
+#   hidden        one cell 3 % slower with lazy.st in each layout (after-M
+#                 = 1.03 before-M), while the layouts spread by 10 % before
+#                 and after (the best after is faster than the slowest
+#                 before): FAIL, on the cell
+#   noise         the before layouts spread by 10 %, and one cell 5 % slower
+#                 with lazy.st than the best of them, in every after layout
+#                 (aft/bef 1.05, but only the pair of layout 0 slower): PASS,
+#                 unmarked
 #   chosen        EAGER_CELLS set: the samples of 5 chosen cells
 #                 (chosen.txt), each 3 % slower as in geomean (geomean
 #                 1.03, no cell marked): PASS, the geomean not judged; the
@@ -32,18 +40,19 @@ DIR=$(cd "$(dirname "$0")" && pwd)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/lazy-eager-test.XXXXXX") || exit 1
 failed=0
 
-# cells <file> <slow-cell-factor> <after-factor> <before-spread>: the samples of 150 cells
-# (op0..op49 x 3 sizes), two samples per image; the cell 'op7 Array 1000' is multiplied by
-# <slow-cell-factor> in the after images; every after time by <after-factor>; the before
-# layouts 0, 1 and 10 by 1, 1 + <before-spread> / 2 and 1 + <before-spread>
+# cells <file> <slow-cell-factor> <after-factor> <before-spread> [<after-spread>]: the samples
+# of 150 cells (op0..op49 x 3 sizes), two samples per image; the cell 'op7 Array 1000' is
+# multiplied by <slow-cell-factor> in the after images; every after time by <after-factor>; the
+# before layouts 0, 1 and 10 by 1, 1 + <before-spread> / 2 and 1 + <before-spread>, the after
+# layouts likewise by <after-spread> (0 by default)
 cells() {
-    awk -v slow="$2" -v aft="$3" -v spread="$4" 'BEGIN {
+    awk -v slow="$2" -v aft="$3" -v spread="$4" -v aspread="${5:-0}" 'BEGIN {
 	split("0 1 10", L, " ")
 	for (op = 0; op < 50; op++) for (s = 1; s <= 3; s++) {
 	    size = (s == 1 ? 10 : (s == 2 ? 1000 : 1000000)); base = 10 + op + s
 	    for (j = 1; j <= 3; j++) for (k = 0; k < 2; k++) {
 		b = base * (1 + spread * (j - 1) / 2) * (1 + k / 100)
-		a = base * aft * (1 + k / 100)
+		a = base * aft * (1 + aspread * (j - 1) / 2) * (1 + k / 100)
 		if (op == 7 && size == 1000) a = a * slow
 		printf "before-%s op%d Array %d %.4f\n", L[j], op, size, b
 		printf "after-%s op%d Array %d %.4f\n", L[j], op, size, a } } }' >"$1"
@@ -68,7 +77,7 @@ check() {
     echo "case $1: $line"
 }
 
-for c in equal one-cell confirmed cleared geomean chosen chosen-marked; do mkdir -p "$WORK/$c" || exit 1; done
+for c in equal one-cell confirmed cleared geomean hidden noise chosen chosen-marked; do mkdir -p "$WORK/$c" || exit 1; done
 cells "$WORK/equal/cells.txt" 1 1 0
 check equal PASS '150 cells, 0 marked'
 cells "$WORK/one-cell/cells.txt" 1.10 1 0
@@ -83,11 +92,15 @@ grep ' op7 Array 1000 ' "$WORK/cleared/confirm.txt" >"$WORK/cleared/c" && mv "$W
 check cleared PASS '150 cells, 0 marked'
 cells "$WORK/geomean/cells.txt" 1 1.03 0.10
 check geomean FAIL '0 marked'
+cells "$WORK/hidden/cells.txt" 1.03 1 0.10 0.10
+check hidden FAIL '1 marked, worst 1.030 (op7 Array 1000)'
+cells "$WORK/noise/cells.txt" 1.05 1 0.10
+check noise PASS '150 cells, 0 marked, worst 1.050 (op7 Array 1000)'
 # the 5 cells op5..op9 Array 1000
 five='^[a-z]*-[0-9]* op[5-9] Array 1000 '
 cells "$WORK/chosen/cells.txt" 1 1.03 0.10
 grep "$five" "$WORK/chosen/cells.txt" >"$WORK/chosen/chosen.txt"
-check chosen PASS '5 chosen cells, 0 marked, worst 0.936 (op5 Array 1000), geomean after/before 1.0300 (not judged)' 'op5 Array 1000 |op6 Array 1000 |op7 Array 1000 |op8 Array 1000 |op9 Array 1000 '
+check chosen PASS '5 chosen cells, 0 marked, worst 1.030 (op5 Array 1000), geomean after/before 1.0300 (not judged)' 'op5 Array 1000 |op6 Array 1000 |op7 Array 1000 |op8 Array 1000 |op9 Array 1000 '
 mv "$WORK/chosen" "$WORK/chosen-whole"
 check chosen-whole FAIL '150 cells, 0 marked'
 mkdir -p "$WORK/chosen-marked" || exit 1
