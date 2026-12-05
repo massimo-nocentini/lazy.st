@@ -8,7 +8,7 @@ The baseline of Lazy (lazy.st): opt-in lazy sequences for Pharo 12 to 15. `aColl
 - `Benchmarks` (`Lazy-Benchmarks`: `LazyBenchmark`, the pipelines of the design study against its prototype's numbers);
 - `SQLite` (`Lazy-SQLite`: `SQLiteConnection>>lazyQuery:`, `lazyQuery:with:`, `SQLiteStatement>>lazyRowsWith:`, `SQLiteCursor>>lazy`; and `Lazy-SQLite-Tests`);
 - `SimdCSV` (`Lazy-SimdCSV`: `SimdCSV class>>lazyRecordsFrom:`, `lazyRecordsFrom:configure:`, `SimdCSVReader>>lazy`; and `Lazy-SimdCSV-Tests`);
-- `ProducerBenchmarks` (`Lazy-Producers-Benchmarks`: `LazyProducerBenchmark`, the pipelines and the gate G-L of the design over SQLite and SimdCSV);
+- `ProducerBenchmarks` (`Lazy-Producers-Benchmarks`: `LazyProducerBenchmark`, the pipelines and the gate G-L of the design over SQLite and SimdCSV; `Lazy-Producers-Benchmarks-Tests`: its measuring parts);
 - `default` loads `Core` and `Tests`.
 
 ## Dependencies
@@ -34,13 +34,14 @@ BaselineOfLazy >> baseline: spec [
 			package: 'Lazy-SQLite-Tests' with: [ spec requires: #( 'Lazy-SQLite' ) ];
 			package: 'Lazy-SimdCSV' with: [ spec requires: #( 'Lazy' ) ];
 			package: 'Lazy-SimdCSV-Tests' with: [ spec requires: #( 'Lazy-SimdCSV' ) ];
-			package: 'Lazy-Producers-Benchmarks' with: [ spec requires: #( 'Lazy-SQLite' 'Lazy-SimdCSV' ) ].
+			package: 'Lazy-Producers-Benchmarks' with: [ spec requires: #( 'Lazy-SQLite' 'Lazy-SimdCSV' ) ];
+			package: 'Lazy-Producers-Benchmarks-Tests' with: [ spec requires: #( 'Lazy-Producers-Benchmarks' ) ].
 		spec
 			group: 'Core' with: #( 'Lazy' );
 			group: 'Tests' with: #( 'Lazy-Tests' );
 			group: 'Benchmarks' with: #( 'Lazy-Benchmarks' );
 			group: 'SQLite' with: #( 'Lazy-SQLite' 'Lazy-SQLite-Tests' );
 			group: 'SimdCSV' with: #( 'Lazy-SimdCSV' 'Lazy-SimdCSV-Tests' );
-			group: 'ProducerBenchmarks' with: #( 'Lazy-Producers-Benchmarks' );
+			group: 'ProducerBenchmarks' with: #( 'Lazy-Producers-Benchmarks' 'Lazy-Producers-Benchmarks-Tests' );
 			group: 'default' with: #( 'Core' 'Tests' ) ]
 ]

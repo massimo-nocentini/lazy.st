@@ -160,6 +160,9 @@ groups need sqlite.st and simdcsv.st in the image already (the baseline does not
   than 2 % slower than the best one without it and every pair of layouts is more than 1 % slower
   (it compared the best with the slowest layout without lazy.st, so a slowdown of one operation
   smaller than the spread of the layouts, 5-30 % on some cells, was never marked).
+- 2026-12-05: `LazyProducerBenchmark`'s ns/row of the early stops (P2, P4) divides by the rows
+  that a run reads (2000, or 1000 for the `rows1000` cases), not by the rows of the data; tests of
+  the benchmark's measuring parts in `Lazy-Producers-Benchmarks-Tests` (group `ProducerBenchmarks`).
 
 ## License
 

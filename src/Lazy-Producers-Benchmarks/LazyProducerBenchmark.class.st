@@ -81,21 +81,21 @@ LazyProducerBenchmark >> csvCasesOn: aStream [
 		cr;
 		flush.
 	self time: {
-			{ 'P3-hand'. 1. [
+			{ 'P3-hand'. 1. rows. [
 			  | reader sum |
 			  reader := SimdCSVReader on: csv.
 			  configure value: reader.
 			  sum := 0.
 			  reader do: [ :record | (record at: 1) odd ifTrue: [ sum := sum + (record at: 2) ] ].
 			  sum ] }.
-			{ 'P3-lazy'. 1. [ seq inject: 0 into: [ :sum :record | sum + (record at: 2) ] ] }.
-			{ 'P3-lazy-pull'. 1. [ self sumOfCursor: seq cursor ] }.
-			{ 'P3-eager'. 1. [
+			{ 'P3-lazy'. 1. rows. [ seq inject: 0 into: [ :sum :record | sum + (record at: 2) ] ] }.
+			{ 'P3-lazy-pull'. 1. rows. [ self sumOfCursor: seq cursor ] }.
+			{ 'P3-eager'. 1. rows. [
 			  | reader |
 			  reader := SimdCSVReader on: csv.
 			  configure value: reader.
 			  (reader upToEnd select: odd) inject: 0 into: [ :sum :record | sum + (record at: 2) ] ] }.
-			{ 'P4-hand'. repeat. [
+			{ 'P4-hand'. repeat. 2000. [
 			  | reader out record |
 			  reader := SimdCSVReader on: csv.
 			  configure value: reader.
@@ -103,7 +103,7 @@ LazyProducerBenchmark >> csvCasesOn: aStream [
 			  [ out size < 1000 and: [ (record := reader next) notNil ] ] whileTrue: [ (odd value: record) ifTrue: [ out add: record ] ].
 			  reader close.
 			  self sumOf: out ] }.
-			{ 'P4-lazy'. repeat. [ self sumOf: (seq take: 1000) asArray ] } } on: aStream
+			{ 'P4-lazy'. repeat. 2000. [ self sumOf: (seq take: 1000) asArray ] } } on: aStream
 ]
 
 { #category : 'accessing' }
@@ -360,15 +360,15 @@ LazyProducerBenchmark >> sqliteCasesOn: aStream [
 		flush.
 	[
 	self time: {
-			{ 'P1-hand'. 1. [
+			{ 'P1-hand'. 1. rows. [
 			  | sum |
 			  sum := 0.
 			  (db query: sql) do: [ :row | (row at: 1) odd ifTrue: [ sum := sum + (row at: 2) ] ].
 			  sum ] }.
-			{ 'P1-lazy'. 1. [ seq inject: 0 into: [ :sum :row | sum + (row at: 2) ] ] }.
-			{ 'P1-lazy-pull'. 1. [ self sumOfCursor: seq cursor ] }.
-			{ 'P1-eager'. 1. [ ((db rowsOf: sql) select: odd) inject: 0 into: [ :sum :row | sum + (row at: 2) ] ] }.
-			{ 'P2-hand'. repeat. [
+			{ 'P1-lazy'. 1. rows. [ seq inject: 0 into: [ :sum :row | sum + (row at: 2) ] ] }.
+			{ 'P1-lazy-pull'. 1. rows. [ self sumOfCursor: seq cursor ] }.
+			{ 'P1-eager'. 1. rows. [ ((db rowsOf: sql) select: odd) inject: 0 into: [ :sum :row | sum + (row at: 2) ] ] }.
+			{ 'P2-hand'. repeat. 2000. [
 			  | out |
 			  out := OrderedCollection new.
 			  [ :exit |
@@ -377,15 +377,15 @@ LazyProducerBenchmark >> sqliteCasesOn: aStream [
 					  out add: row.
 					  out size = 1000 ifTrue: [ exit value ] ] ] ] valueWithExit.
 			  self sumOf: out ] }.
-			{ 'P2-lazy'. repeat. [ self sumOf: (seq take: 1000) asArray ] }.
-			{ 'P2-lazy-b4096'. repeat. [ self sumOf: (((db4096 lazyQuery: sql) select: odd) take: 1000) asArray ] }.
-			{ 'P2-hand-rows1000'. repeat. [
+			{ 'P2-lazy'. repeat. 2000. [ self sumOf: (seq take: 1000) asArray ] }.
+			{ 'P2-lazy-b4096'. repeat. 2000. [ self sumOf: (((db4096 lazyQuery: sql) select: odd) take: 1000) asArray ] }.
+			{ 'P2-hand-rows1000'. repeat. 1000. [
 			  | cursor out |
 			  cursor := db query: sql.
 			  out := (1 to: 1000) collect: [ :i | cursor next ].
 			  cursor close.
 			  self sumOf: out ] }.
-			{ 'P2-lazy-rows1000'. repeat. [ self sumOf: ((db lazyQuery: sql) take: 1000) asArray ] } } on: aStream ] ensure: [
+			{ 'P2-lazy-rows1000'. repeat. 1000. [ self sumOf: ((db lazyQuery: sql) take: 1000) asArray ] } } on: aStream ] ensure: [
 		db close.
 		db4096 close ]
 ]
@@ -483,19 +483,19 @@ LazyProducerBenchmark >> t5On: aStream [
 
 { #category : 'running' }
 LazyProducerBenchmark >> time: anArray on: aStream [
-	"Time the cases of anArray ({ label. runs per sample. block }): each runs once to warm up, then reps rounds take one sample of every case in turn (so that a case is not favoured by its place: the WebAssembly VM of node tiers its code up while it runs, and on one core that takes seconds), each sample after a full GC (so that the garbage of a case, a million eager rows, is not collected in the samples of the next one); the best sample of each case counts. Record and print them"
+	"Time the cases of anArray ({ label. runs per sample. rows that one run reads. block }; ns/row divides by those rows: 2000 for take: 1000 after select: of one row in two, 1000 for take: 1000 alone): each runs once to warm up, then reps rounds take one sample of every case in turn (so that a case is not favoured by its place: the WebAssembly VM of node tiers its code up while it runs, and on one core that takes seconds), each sample after a full GC (so that the garbage of a case, a million eager rows, is not collected in the samples of the next one); the best sample of each case counts. Record and print them"
 
 	| checks best |
 	checks := anArray collect: [ :case |
 		          Smalltalk garbageCollect.
-		          case third value ].
+		          case fourth value ].
 	best := Array new: anArray size.
 	reps timesRepeat: [
 		anArray withIndexDo: [ :case :index |
 			| start elapsed |
 			Smalltalk garbageCollect.
 			start := Time microsecondClockValue.
-			case second timesRepeat: [ case third value ].
+			case second timesRepeat: [ case fourth value ].
 			elapsed := Time microsecondClockValue - start.
 			best at: index put: ((best at: index)
 					 ifNil: [ elapsed ]
@@ -503,7 +503,7 @@ LazyProducerBenchmark >> time: anArray on: aStream [
 	anArray withIndexDo: [ :case :index |
 		| ms perRow |
 		ms := (best at: index) / 1000.0 / case second.
-		perRow := (best at: index) * 1000.0 / case second / rows.
+		perRow := (best at: index) * 1000.0 / case second / case third.
 		results add: {
 				case first.
 				ms.
