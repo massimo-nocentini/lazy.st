@@ -80,9 +80,11 @@ With pcre2.st in the image (its `PCRE2MatchCursor`), the group `PCRE2` adds:
 statement has one cursor at a time and signals `LazyCursorInUse` when it is opened inside its own
 iteration). `lazyRecordsFrom:configure:` is re-iterable over a String, a ByteArray or a file (a new
 reader, configured again, for each terminal) and once-only over a stream. Rows and records come a
-batch at a time (256 rows per batch for SQLite, 64 KiB growing to 1 MiB for SimdCSV), so the
-producer's own image code (SQL functions, collations, converters) runs up to a batch ahead of the
-consumer; an early stop closes the cursor or reader at once (another connection can then commit);
+batch at a time (for SQLite 16, 32, 64, 128, then 256 rows per batch, the connection's
+`firstBatchRows` doubling to its `rowsPerBatch`, with a sqlite.st that has
+`SQLiteLimits>>firstBatchRows`, 256 rows from the start with an older one; 64 KiB growing to 1 MiB
+for SimdCSV), so the producer's own image code (SQL functions, collations, converters) runs up to a
+batch ahead of the consumer; an early stop closes the cursor or reader at once (another connection can then commit);
 a failure is signalled after the elements before it. `skipFailed:` skips SimdCSV's bad records;
 SQLite's cursor cannot skip (a failure resets its statement).
 
@@ -257,6 +259,9 @@ not load them).
   longer line signals `LazyWebFetchLineTooLong` (a body without LF no longer fills memory).
 - 2026-12-05: README: a byte order mark, a second sequence of one stream, the restart path
   (`LazyWebFetchTest>>testRestartEndsTheSequence`), comparing images by layout pairs.
+- 2026-12-05: the texts of `LazySQLiteQuery`, `LazyProducerBenchmark` and this README say how
+  SQLite batches come with sqlite.st's first batch (`SQLiteLimits>>firstBatchRows`: a cursor first
+  read by `nextBatch` fetches 16 rows, then twice as many per call up to `rowsPerBatch`).
 
 ## License
 
