@@ -107,7 +107,7 @@ groups need sqlite.st and simdcsv.st in the image already (the baseline does not
   core (`LAZY_CORE`, 41 by default): the gate G-L of the design. Over a file database of a million
   rows and the same rows as 25.4 MB of CSV: full scans through `select:`/`inject:into:` (lazy, by
   push and by pull, against the producer's own `do:` and against eager `rowsOf:`/`upToEnd` then
-  `select:`), early stops (`take: 1000`), the heap growth at 1e5 and 1e6 rows, and the failure
+  `select:`), early stops (`take: 1000`), the old space retained at 1e5 and 1e6 rows, and the failure
   after 999 rows at 1, 7, 256 and 4096 rows per batch; then the verdict of T1-T5 (`LAZY GATE:`).
 - `scripts/eager-regression.sh <vm-dir> <image>`: times Pharo's eager collection operations
   (`collect:`, `select:`, `reject:`, `detect:ifNone:`, `inject:into:`, `do:`, `with:collect:`,
@@ -163,6 +163,9 @@ groups need sqlite.st and simdcsv.st in the image already (the baseline does not
 - 2026-12-05: `LazyProducerBenchmark`'s ns/row of the early stops (P2, P4) divides by the rows
   that a run reads (2000, or 1000 for the `rows1000` cases), not by the rows of the data; tests of
   the benchmark's measuring parts in `Lazy-Producers-Benchmarks-Tests` (group `ProducerBenchmarks`).
+- 2026-12-05: gate T4 judges the old space that the lazy pipelines retain after a full GC (at most
+  1.2 times the one at a tenth of the rows, or 64 KiB more), not the growth of the heap, which free
+  old space hid (a few bytes a row passed); `memoryOf:` answers it third.
 
 ## License
 

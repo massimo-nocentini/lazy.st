@@ -5,7 +5,7 @@ I am the benchmark of lazy sequences over native producers, and the gate G-L of 
 - P2 SQLite early stop: P1's sequence, `take: 1000`, `asArray` (`P2-lazy` at the default 256 rows per batch, `P2-lazy-b4096` at 4096: 2000 rows read, as `select:` keeps one in two), against a hand loop with a non-local exit (`P2-hand`); and the first 1000 rows without `select:` (`P2-lazy-rows1000`, against `next` 1000 times and `close`: `P2-hand-rows1000`); `repeat` pipelines per sample.
 - P3 CSV full: `(SimdCSV lazyRecordsFrom: bytes configure: [ :r | r addIntegerField; addIntegerField; addField ]) select: ... inject:into:` (`P3-lazy`, `P3-lazy-pull`), against the reader's `do:` (`P3-hand`) and `upToEnd` then `select:`/`inject:into:` (`P3-eager`).
 - P4 CSV early stop: P3's sequence, `take: 1000` (`P4-lazy`), against a loop of the reader's `next` and `close` (`P4-hand`).
-- P5 memory: the growth of the heap (`Smalltalk vm memorySize`, parameter 3) and of the used old space (`oldSpace - freeOldSpaceSize`) during P1 and P3, lazy and eager, at `rows // 10` and `rows` rows, after a full GC and a warm-up run.
+- P5 memory: the growth of the heap (`Smalltalk vm memorySize`, parameter 3) and of the used old space (`oldSpace - freeOldSpaceSize`) during P1 and P3, lazy and eager, at `rows // 10` and `rows` rows, after a full GC and a warm-up run, and the used old space retained after a full GC that follows the run.
 - P6 correctness: a query whose row 1000 fails delivers 999 rows then a `SQLiteError` at 1, 7, 256 and 4096 rows per batch, by push and by pull; another connection writes right after `take: 10`.
 
 Each timed case of a part (sqlite, csv) runs once to warm up; then `reps` rounds (5 by default) take one sample of every case of the part in turn, each after a full GC; the best sample of a case counts (see `time:on:`). One line per case:
@@ -17,11 +17,11 @@ then `GL-MEM` and `GL-T5` lines, and the gate (thresholds of the design, per VM:
 	GATE T1 <P1|P3> lazy/hand <ratio> (<= 1.10): PASS|FAIL
 	GATE T2 <P1|P3> eager/lazy <ratio> (>= 1.5 on Cog, 1.15 else): PASS|FAIL
 	GATE T3 P2 <ms> ms (<= 0.5 ms on Cog, 2 ms else): PASS|FAIL
-	GATE T4 <P1|P3> heap growth <bytes> at <n>, <bytes> at <n/10> (<= 1.2x): PASS|FAIL
+	GATE T4 <P1|P3> retained <bytes> at <n>, <bytes> at <n/10> (<= 1.2x, or 64 KiB more): PASS|FAIL
 	GATE T5 ...: PASS|FAIL
 	LAZY GATE: <VM> rows=<n>: PASS|FAIL
 
-T4 compares the heap growth (what the design names old-space growth) of the lazy pipelines: at most 1.2 times the one at a tenth of the rows (no growth at either passes). The gate is judged at a million rows only; `parts` runs a subset (sqlite, csv, memory, correctness).
+T4 compares the old space that the lazy pipelines retain (used after a full GC that follows the run, against before it): at a million rows at most 1.2 times the one at a tenth of the rows, or 64 KiB more (0.07 bytes a row), so that a pipeline that keeps a few bytes per row fails. The heap growth (whole segments: free old space absorbs megabytes without one) and the used old space right after the run (garbage included) are printed, not judged. The gate is judged at a million rows only; `parts` runs a subset (sqlite, csv, memory, correctness).
 
 	LazyProducerBenchmark new dataDirectory: FileLocator imageDirectory asFileReference; runOn: Transcript
 "
@@ -180,9 +180,9 @@ LazyProducerBenchmark >> gateOn: aStream [
 		(large notNil and: [ small notNil ]) ifTrue: [
 			line
 				value: 'T4 ' , (case copyFrom: 1 to: 2)
-				value: 'heap growth ' , large first printString , ' at ' , rows printString , ', ' , small first printString , ' at '
-					, (rows // 10) printString , ' (<= 1.2x)'
-				value: large first <= (small first * 1.2) ] ].
+				value: 'retained ' , large third printString , ' at ' , rows printString , ', ' , small third printString , ' at '
+					, (rows // 10) printString , ' (<= 1.2x, or 64 KiB more)'
+				value: large third <= (small third * 1.2 max: small third + 65536) ] ].
 	correctness ifNotNil: [ :list | line value: 'T5' value: list size printString , ' checks' value: (list allSatisfy: [ :each | each ]) ].
 	aStream
 		nextPutAll: 'LAZY GATE: ';
@@ -258,17 +258,19 @@ LazyProducerBenchmark >> memoryOn: aStream [
 				print: growth first;
 				nextPutAll: ' used +';
 				print: growth second;
-				nextPutAll: ' fullGCs ';
+				nextPutAll: ' retained ';
 				print: growth third;
+				nextPutAll: ' fullGCs ';
+				print: growth fourth;
 				cr;
 				flush ] ] ensure: [ db close ] ]
 ]
 
 { #category : 'running' }
 LazyProducerBenchmark >> memoryOf: aBlock [
-	"{ growth of the heap. growth of the used old space. full GCs } while aBlock runs, after a warm-up run and a full GC"
+	"{ growth of the heap. growth of the used old space. used old space retained. full GCs } while aBlock runs, after a warm-up run and a full GC. The heap and the used old space are read right after the run, garbage included; the retained space is the used old space after a full GC that follows the run, against the one before it: what the run left reachable (T4 judges it)"
 
-	| vm heap used fullGCs |
+	| vm heap used fullGCs heapGrowth usedGrowth runGCs |
 	vm := Smalltalk vm.
 	aBlock value.
 	Smalltalk garbageCollect.
@@ -276,10 +278,15 @@ LazyProducerBenchmark >> memoryOf: aBlock [
 	used := vm oldSpace - vm freeOldSpaceSize.
 	fullGCs := vm parameterAt: 7.
 	aBlock value.
+	heapGrowth := vm memorySize - heap.
+	usedGrowth := vm oldSpace - vm freeOldSpaceSize - used.
+	runGCs := (vm parameterAt: 7) - fullGCs.
+	Smalltalk garbageCollect.
 	^ {
-		  (vm memorySize - heap).
+		  heapGrowth.
+		  usedGrowth.
 		  (vm oldSpace - vm freeOldSpaceSize - used).
-		  ((vm parameterAt: 7) - fullGCs) }
+		  runGCs }
 ]
 
 { #category : 'accessing' }
