@@ -1,5 +1,5 @@
 "
-I am the cursor of a take: stage: I close my source as soon as it answers the last element I take, before I answer it; with a count of 0 I have no source.
+I am the cursor of a take: stage: I close my source as soon as it answers the last element I take, before I answer it (an early stop: the errors of that close are ignored, as on the push path); with a count of 0 I have no source.
 "
 Class {
 	#name : 'LazyTakeCursor',
@@ -24,7 +24,7 @@ LazyTakeCursor >> basicNext [
 	each := source basicNext.
 	taken < count
 		ifTrue: [ each == end ifTrue: [ taken := count ] ]
-		ifFalse: [ source close ].
+		ifFalse: [ source closeQuietly ].
 	^ each
 ]
 

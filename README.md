@@ -20,11 +20,12 @@ the packages add to a class of another package has a selector that begins with `
 
 Sources: `aCollection lazy`, `aStream lazy` (once-only), `anInteger lazyFrom`, and
 `LazySequence on:`, `fromStream:`, `generate:` (`[ :end | ... the next element, or end ]`),
-`iterate:from:`, `from:`, `from:by:`, `repeat:`, `repeat:times:`, `empty`, `concat:`.
+`iterate:from:`, `from:`, `from:by:`, `repeat:`, `repeat:times:`, `opening:`, `openingCursor:`,
+`empty`, `concat:`.
 
 Stages (each answers a new sequence): `collect:`, `select:`, `reject:`, `take:`, `takeWhile:`,
 `drop:`, `dropWhile:`, `flatCollect:`, `withIndexCollect:`, `zip:`, `zip:with:`, `,`, `chunked:`,
-`tap:`.
+`tap:`, `skipFailed:`, `skipFailed:do:`.
 
 Terminals: `do:`, `asArray`, `asOrderedCollection`, `as:`, `inject:into:`, `detect:`,
 `detect:ifNone:`, `anySatisfy:`, `allSatisfy:`, `noneSatisfy:`, `first`, `first:`, `ifEmpty:`,
@@ -33,11 +34,21 @@ Terminals: `do:`, `asArray`, `asOrderedCollection`, `as:`, `inject:into:`, `dete
 `LazyCursor` (from `cursor`): `next` (nil at the end), `nextIfEnd:`, `atEnd`, `peek`, `next:`,
 `do:`, `upToEnd`, `close`, `isClosed`.
 
+Native sources: `LazySequence opening: aBlock` reads the batch source that `aBlock` answers at
+each terminal (`nextBatch`: a non-empty collection of the next elements, or nil at the end, a
+failure signalled at the call that reaches the failed element; `close`; optionally
+`canSkipFailed`/`skipFailed`), through `LazyBatchCursor`; `openingCursor: aBlock` reads an object
+with `next` (nil at the end) and `close`. The producers' `Lazy-` packages build on them.
+`LazyGrowth` is a batch-size policy (16, doubling, up to a cap) that a producer may copy.
+`skipFailed: exceptions do: aBlock` skips the failures of such sources when they can skip them
+(never the errors of the stages' blocks).
+
 The class comments of `LazySequence`, `LazyCursor` and `LazyAlreadyConsumed` give the rules:
 the order of side effects (element by element; `atEnd`/`peek` compute one element ahead),
 early stops, once-only sources (a second terminal signals `LazyAlreadyConsumed`; probing
 terminals such as `isEmpty` consume them: use one cursor), errors (`LazyError` for misuse,
-close errors ignored while the stack unwinds), and infinite sources (no hidden limit).
+close errors ignored while the stack unwinds and on an early stop, signalled after a normal end),
+and infinite sources (no hidden limit).
 
 ## Loading
 
@@ -78,6 +89,10 @@ Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`
 - 2026-12-05: `Lazy-Benchmarks` (`LazyBenchmark`, `scripts/bench.sh`); faster pull: an Interval
   of integers is read by addition, `LazyCursor>>next`/`nextIfEnd:`/`do:` read the chain directly,
   `take:` tests its count before the end.
+- 2026-12-05: native sources: `LazySequence opening:` (`LazyBatchCursor`) and `openingCursor:`
+  (`LazyOpenedCursor`), `LazyGrowth`, `skipFailed:`/`skipFailed:do:`; the early stops of the pull
+  path (`take:`, `takeWhile:`, `zip:`) ignore close errors as the push path does; tests over a fake
+  batch source (`LazyFakeBatchSpec`), which also joins the sources of every stage test.
 
 ## License
 

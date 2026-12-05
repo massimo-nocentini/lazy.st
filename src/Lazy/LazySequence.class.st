@@ -5,7 +5,7 @@ I am a lazy sequence: a recipe of a source and stages that computes its elements
 	(LazySequence from: 1) collect: [ :x | x * x ]
 	aReadStream lazy
 
-Sources (`aCollection lazy`, `aStream lazy`, `anInteger lazyFrom`, and my class side: `on:`, `fromStream:`, `generate:`, `iterate:from:`, `from:`, `from:by:`, `repeat:`, `repeat:times:`, `empty`, `concat:`). Stages, each answering a new sequence and leaving me unchanged: `collect:`, `select:`, `reject:`, `take:`, `takeWhile:`, `drop:`, `dropWhile:`, `flatCollect:`, `withIndexCollect:`, `zip:`, `zip:with:`, `,`, `chunked:`, `tap:`. Terminals: `do:`, `asArray`, `asOrderedCollection`, `as:`, `inject:into:`, `detect:`, `detect:ifNone:`, `anySatisfy:`, `allSatisfy:`, `noneSatisfy:`, `first`, `first:`, `ifEmpty:`, `isEmpty`, `notEmpty`, `count`, `count:`, `sum`, `sum:`, `max`, `min`, `includes:`, and `cursor` (a `LazyCursor`, for `next` one element at a time).
+Sources (`aCollection lazy`, `aStream lazy`, `anInteger lazyFrom`, and my class side: `on:`, `fromStream:`, `generate:`, `iterate:from:`, `from:`, `from:by:`, `repeat:`, `repeat:times:`, `opening:`, `openingCursor:`, `empty`, `concat:`). Stages, each answering a new sequence and leaving me unchanged: `collect:`, `select:`, `reject:`, `take:`, `takeWhile:`, `drop:`, `dropWhile:`, `flatCollect:`, `withIndexCollect:`, `zip:`, `zip:with:`, `,`, `chunked:`, `tap:`, `skipFailed:`, `skipFailed:do:`. Terminals: `do:`, `asArray`, `asOrderedCollection`, `as:`, `inject:into:`, `detect:`, `detect:ifNone:`, `anySatisfy:`, `allSatisfy:`, `noneSatisfy:`, `first`, `first:`, `ifEmpty:`, `isEmpty`, `notEmpty`, `count`, `count:`, `sum`, `sum:`, `max`, `min`, `includes:`, and `cursor` (a `LazyCursor`, for `next` one element at a time).
 
 How I run:
 
@@ -23,7 +23,9 @@ Once-only sources. A source that wraps an object that already exists and is cons
 	c := seq cursor.
 	c atEnd ifFalse: [ c do: [ :each | ... ] ]
 
-Errors. An error in a block is signalled in that block, inside the terminal, and a handler around the terminal sees it; the chain is closed when the stack unwinds. An error of a source's `close` is ignored while the chain unwinds because of another error or an early exit, and signalled after a normal end. The errors of the library itself: `LazyAlreadyConsumed`, `LazyCursorInUse`, and `LazyError` for a misuse (`take: -1`, `chunked: 0`).
+Native sources. `LazySequence opening: aBlock` reads the batch source that aBlock answers at each terminal (`nextBatch`, nil at the end, and `close`: see `LazyOpeningSource`); the `Lazy-` packages of the producers (SQLite, SimdCSV, PCRE2, WebFetch) are built on it. `openingCursor: aBlock` reads an object with `next` (nil at the end) and `close`. Batch sizes are the producer's (`LazyGrowth` is a policy that a producer may copy).
+
+Errors. An error in a block is signalled in that block, inside the terminal, and a handler around the terminal sees it; the chain is closed when the stack unwinds. A failure of a native source is signalled by its `nextBatch` after the elements before it, at the pull that reaches the failed element; `skipFailed: exceptions do: aBlock` skips such failures when the source can (`canSkipFailed`, as SimdCSV's reader), never the errors of the stages' blocks. An error of a source's `close` is ignored while the chain unwinds because of another error, on an early stop (`take:`, `takeWhile:`, `zip:` when the other sequence ends first, and the terminals that stop early), on a non-local return and on `Process>>terminate`, by pull as by push; it is signalled after a normal end and by `LazyCursor>>close`. The errors of the library itself: `LazyAlreadyConsumed`, `LazyCursorInUse`, and `LazyError` for a misuse (`take: -1`, `chunked: 0`).
 
 Processes. A recipe can be iterated by several processes at once, each with its own cursors; a `LazyCursor` belongs to one process at a time.
 
@@ -91,6 +93,20 @@ LazySequence class >> on: aCollection [
 	"The elements of aCollection, in the order of its do:, read at each step (no copy; a non-sequenceable collection is copied into an Array when a cursor opens on it)"
 
 	^ LazyCollectionSource new setCollection: aCollection
+]
+
+{ #category : 'sources' }
+LazySequence class >> opening: aBlock [
+	"The elements of the batch source that aBlock answers, evaluated anew by each terminal (re-iterable). A batch source understands nextBatch (a non-empty sequenceable collection of the next elements, or nil at the end; a failure of the source is signalled at the call that would answer the failed element, after the elements before it) and close (idempotent), and optionally canSkipFailed and skipFailed (see skipFailed:do:)"
+
+	^ LazyOpeningSource new setBlock: aBlock kind: #batch
+]
+
+{ #category : 'sources' }
+LazySequence class >> openingCursor: aBlock [
+	"The values of next of the object that aBlock answers, evaluated anew by each terminal (re-iterable), until next answers nil (nil cannot be an element); the object understands close, and optionally canSkipFailed and skipFailed"
+
+	^ LazyOpeningSource new setBlock: aBlock kind: #cursor
 ]
 
 { #category : 'sources' }
@@ -414,6 +430,22 @@ LazySequence >> select: aBlock [
 	"My elements for which aBlock answers true"
 
 	^ LazySelect new setSource: self block: aBlock rejecting: false
+]
+
+{ #category : 'stages' }
+LazySequence >> skipFailed: anExceptionSelector [
+	"My elements, where a failure that anExceptionSelector handles, of a native source of my chain that can skip it (canSkipFailed), is skipped: the source passes the failed element and the reading goes on"
+
+	^ self skipFailed: anExceptionSelector do: nil
+]
+
+{ #category : 'stages' }
+LazySequence >> skipFailed: anExceptionSelector do: aBlock [
+	"My elements, where a failure that anExceptionSelector (an exception class or an ExceptionSet) handles, of a native source of my chain that can skip it (canSkipFailed), is skipped: aBlock is evaluated with the error (cull:), then the source passes the failed element (skipFailed) and the reading goes on. A source that cannot skip lets the error pass; the errors of the blocks of the stages are never skipped"
+
+	((anExceptionSelector isBehavior and: [ anExceptionSelector includesBehavior: Exception ]) or: [ anExceptionSelector isKindOf: ExceptionSet ]) ifFalse: [
+		^ LazyError signal: 'skipFailed: needs an exception class or an ExceptionSet, not ' , anExceptionSelector printString ].
+	^ LazySkipFailed new setSource: self exceptions: anExceptionSelector block: aBlock
 ]
 
 { #category : 'terminals' }

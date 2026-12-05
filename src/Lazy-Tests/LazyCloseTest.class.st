@@ -1,5 +1,5 @@
 "
-I check that what a chain opens is closed exactly once: on a normal end, on an error in a block, on a non-local return, on Process>>terminate, on an early stop; by the push path (the terminals) and the pull path (a cursor); for nested (flatCollect:), zipped and concatenated sources; and the errors of a close (ignored while the stack unwinds, signalled after a normal end).
+I check that what a chain opens is closed exactly once: on a normal end, on an error in a block, on a non-local return, on Process>>terminate, on an early stop; by the push path (the terminals) and the pull path (a cursor); for nested (flatCollect:), zipped and concatenated sources; and the errors of a close (ignored while the stack unwinds and on an early stop, signalled after a normal end).
 "
 Class {
 	#name : 'LazyCloseTest',
@@ -70,6 +70,23 @@ LazyCloseTest >> testCloseErrorAfterNormalEnd [
 	source := self source closeError: LazyTestCloseError.
 	self should: [ (source collect: [ :x | x ]) cursor upToEnd ] raise: LazyTestCloseError.
 	self assertReleasedOnce: source
+]
+
+{ #category : 'tests' }
+LazyCloseTest >> testCloseErrorIgnoredOnEarlyStop [
+	"take:, takeWhile: and zip: (when the other sequence ends first) close their source early, ignoring the errors of that close, by pull as by push"
+
+	{
+		[ :seq | (seq take: 2) asArray ].
+		[ :seq | (seq take: 2) cursor upToEnd ].
+		[ :seq | (seq takeWhile: [ :x | x < 3 ]) asArray ].
+		[ :seq | (seq takeWhile: [ :x | x < 3 ]) cursor upToEnd ].
+		[ :seq | (seq zip: #( 7 8 ) with: [ :x :y | x ]) asArray ].
+		[ :seq | (seq zip: #( 7 8 ) with: [ :x :y | x ]) cursor upToEnd ] } do: [ :terminal |
+		| source |
+		source := self source closeError: LazyTestCloseError.
+		self assert: (terminal value: (source collect: [ :x | x ])) equals: #( 1 2 ).
+		self assertReleasedOnce: source ]
 ]
 
 { #category : 'tests' }

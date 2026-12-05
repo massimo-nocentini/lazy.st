@@ -1,5 +1,5 @@
 "
-I am the abstract superclass of the tests of Lazy: the inputs (0, 1, 2 and 1000 elements, and nil elements), the sources that read them (a collection, a LazyTestSource, a stream, a generate: block, a concatenation, an identity stage), and the comparison of the pull path, the push path and Pharo's eager collections.
+I am the abstract superclass of the tests of Lazy: the inputs (0, 1, 2 and 1000 elements, and nil elements), the sources that read them (a collection, a LazyTestSource, a stream, a generate: block, a concatenation, a native batch source (LazyFakeBatchSpec), an identity stage), and the comparison of the pull path, the push path and Pharo's eager collections.
 "
 Class {
 	#name : 'LazyTestCase',
@@ -86,6 +86,7 @@ LazyTestCase >> sourceMakers [
 		  [ :input | (ReadStream on: input) lazy ].
 		  [ :input | LazySequence generate: (self generatorOn: input) ].
 		  [ :input | (input first: input size // 2) lazy , (input allButFirst: input size // 2) ].
+		  [ :input | (LazyFakeBatchSpec on: input batchSize: 2) sequence ].
 		  [ :input | input lazy collect: [ :each | each ] ] }
 ]
 

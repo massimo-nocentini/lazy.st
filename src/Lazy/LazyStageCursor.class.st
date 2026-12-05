@@ -55,6 +55,30 @@ LazyStageCursor >> end [
 	^ end
 ]
 
+{ #category : 'private' }
+LazyStageCursor >> skipFailure: anError above: aContext [
+	"Handle anError, signalled by my source (which can skip its failures) while aContext (one of my methods) fetched from it: when a skipFailed: stage of my chain covers anError, evaluate its block, make the source pass the failed element and fetch again (retry the fetch); else pass anError on, unchanged"
+
+	| skipper |
+	skipper := self skipperFor: anError above: aContext.
+	skipper ifNil: [ ^ anError pass ].
+	skipper noteSkipped: anError.
+	source skipFailed.
+	^ anError retry
+]
+
+{ #category : 'private' }
+LazyStageCursor >> skipperFor: anError above: aContext [
+	"The LazySkipFailedCursor that skips anError, among the cursors that called aContext: the search follows the senders while they are methods of cursors (the pull chain of my sequence), so that a skipFailed: stage never covers a source read by a pipeline that a block runs; nil when there is none"
+
+	| context receiver |
+	context := aContext sender.
+	[ context notNil and: [ context isBlockContext not and: [ (receiver := context receiver) isKindOf: LazyStageCursor ] ] ] whileTrue: [
+		((receiver isKindOf: LazySkipFailedCursor) and: [ receiver handles: anError ]) ifTrue: [ ^ receiver ].
+		context := context sender ].
+	^ nil
+]
+
 { #category : 'initialization' }
 LazyStageCursor >> initialize [
 
