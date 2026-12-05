@@ -9,7 +9,7 @@ The baseline of Lazy (lazy.st): opt-in lazy sequences for Pharo 12 to 15. `aColl
 - `SQLite` (`Lazy-SQLite`: `SQLiteConnection>>lazyQuery:`, `lazyQuery:with:`, `SQLiteStatement>>lazyRowsWith:`, `SQLiteCursor>>lazy`; and `Lazy-SQLite-Tests`);
 - `SimdCSV` (`Lazy-SimdCSV`: `SimdCSV class>>lazyRecordsFrom:`, `lazyRecordsFrom:configure:`, `SimdCSVReader>>lazy`; and `Lazy-SimdCSV-Tests`);
 - `ProducerBenchmarks` (`Lazy-Producers-Benchmarks`: `LazyProducerBenchmark`, the pipelines and the gate G-L of the design over SQLite and SimdCSV);
-- `WebFetch` (`Lazy-WebFetch`: `WebFetchBodyStream>>lazyChunks`, `lazyLines`; and `Lazy-WebFetch-Tests`);
+- `WebFetch` (`Lazy-WebFetch`: `WebFetchBodyStream>>lazyChunks`, `lazyLines`, `lazyLinesMaxBytes:`; and `Lazy-WebFetch-Tests`);
 - `default` loads `Core` and `Tests`.
 
 ## Dependencies

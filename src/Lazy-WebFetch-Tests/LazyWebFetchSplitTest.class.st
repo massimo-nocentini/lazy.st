@@ -220,6 +220,83 @@ LazyWebFetchSplitTest >> testBytesThatAreNotUTF8 [
 	self assert: (self linesOf: (bytes asArray collect: [ :byte | ByteArray with: byte ])) equals: expected
 ]
 
+{ #category : 'helpers' }
+LazyWebFetchSplitTest >> linesOf: pieces max: anInteger [
+	"The lines of pieces with lines of at most anInteger bytes, by push and by pull, which must agree: the lines, or the lines before a LazyWebFetchLineTooLong and that error's maxBytes; the body is closed once by each"
+
+	| results |
+	results := #( #push #pull ) collect: [ :way |
+		| stream sequence seen failure |
+		stream := LazyWebFetchPieces on: pieces.
+		sequence := LazyWebFetchBody new setSource: (LazyWebFetchLines on: stream maxLineBytes: anInteger) selector: 'lazyLinesMaxBytes:'.
+		seen := OrderedCollection new.
+		failure := nil.
+		way = #push
+			ifTrue: [ [ sequence do: [ :each | seen add: each ] ] on: LazyWebFetchLineTooLong do: [ :error | failure := error maxBytes ] ]
+			ifFalse: [
+				| cursor |
+				cursor := sequence cursor.
+				[ [ cursor atEnd ] whileFalse: [ seen add: cursor next ] ] on: LazyWebFetchLineTooLong do: [ :error | failure := error maxBytes ].
+				cursor close ].
+		self assert: stream closeCount equals: 1.
+		failure ifNil: [ seen asArray ] ifNotNil: [ seen asArray -> failure ] ].
+	self assert: results last equals: results first.
+	^ results first
+]
+
+{ #category : 'tests' }
+LazyWebFetchSplitTest >> testLineTooLongAtEveryCut [
+	"A line of more than the limit (bytes before its LF, its CR and a byte order mark too) signals LazyWebFetchLineTooLong after the lines before it, wherever the cuts are; a line of the limit passes"
+
+	{
+		'ab\n12345\nxyz' -> #( 'ab' '12345' 'xyz' ).
+		'ab\n12345' -> #( 'ab' '12345' ).
+		'ab\ncd\n123456\nok\n' -> (#( 'ab' 'cd' ) -> 5).
+		'ab\n123456' -> (#( 'ab' ) -> 5).
+		'1234\r\nx' -> #( '1234' 'x' ).
+		'12345\r\nx' -> (#(  ) -> 5).
+		'\b12\nx' -> #( '12' 'x' ).
+		'\b123\nx' -> (#(  ) -> 5) } do: [ :each |
+		| bytes |
+		bytes := self bytes: each key.
+		self assert: (self linesOf: { bytes } max: 5) equals: each value.
+		1 to: bytes size + 1 do: [ :cut |
+			self assert: (self linesOf: (self cuts: bytes at: { cut }) max: 5) equals: each value ].
+		self assert: (self linesOf: (bytes asArray collect: [ :byte | ByteArray with: byte ]) max: 5) equals: each value ]
+]
+
+{ #category : 'tests' }
+LazyWebFetchSplitTest >> testLineTooLongReadsNoFurther [
+	"A body without LF that would never end: take: 1 fails once the limit is passed, without reading on, and closes the body; the default limit is 1 MiB"
+
+	| stream pieces |
+	pieces := (1 to: 1000) collect: [ :i | 'x' asByteArray ].
+	stream := LazyWebFetchPieces on: pieces.
+	self
+		should: [ ((LazyWebFetchBody new setSource: (LazyWebFetchLines on: stream maxLineBytes: 100) selector: 'lazyLinesMaxBytes: 100') take: 1) asArray ]
+		raise: LazyWebFetchLineTooLong.
+	self assert: stream readCount equals: 101.
+	self assert: stream closeCount equals: 1.
+	self assert: (LazyWebFetchLines on: stream) maxLineBytes equals: 1048576.
+	self should: [ LazyWebFetchLines on: stream maxLineBytes: 0 ] raise: LazyError.
+	self should: [ LazyWebFetchLines on: stream maxLineBytes: nil ] raise: LazyError
+]
+
+{ #category : 'tests' }
+LazyWebFetchSplitTest >> testLongLineGivesItsBufferBack [
+	"The bytes of a line that spans chunks wait in a buffer that grows with them; after a long line it is given back"
+
+	| source cursor line |
+	line := ByteArray new: 100000 withAll: $x asInteger.
+	source := LazyWebFetchLines on: (LazyWebFetchPieces on: (self cuts: line , (self bytes: '\nend\nmore') at: (1001 to: 100001 by: 1000) asArray)).
+	cursor := (LazyWebFetchBody new setSource: source selector: 'lazyLines') cursor.
+	self assert: cursor next equals: line asString.
+	self assert: (source instVarNamed: #partial) originalContents size <= 65536.
+	self assert: cursor next equals: 'end'.
+	self assert: cursor next equals: 'more'.
+	self assert: cursor next isNil
+]
+
 { #category : 'tests' }
 LazyWebFetchSplitTest >> testLinesAtEveryCut [
 	"One cut at every position of the body: inside the byte order mark, between a CR and its LF, inside each byte of the characters of 2, 3 and 4 bytes"

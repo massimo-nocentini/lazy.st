@@ -22,8 +22,8 @@ LazyWebFetchBody >> printRecipeOn: aStream [
 ]
 
 { #category : 'initialization' }
-LazyWebFetchBody >> setSource: aBatchSource selector: aSymbol [
+LazyWebFetchBody >> setSource: aBatchSource selector: aString [
 
-	selector := aSymbol.
+	selector := aString.
 	self setSource: aBatchSource kind: #batch
 ]

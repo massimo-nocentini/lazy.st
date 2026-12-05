@@ -177,6 +177,26 @@ LazyWebFetchTest >> testLinesAtEveryChunkSize [
 ]
 
 { #category : 'tests' }
+LazyWebFetchTest >> testLineTooLongAbortsTheCall [
+	"lazyLinesMaxBytes: through the host: the lines before a line that is too long, then LazyWebFetchLineTooLong, and the call is aborted"
+
+	| stream seen lines |
+	stream := self openScripted: 'ab' asByteArray , #[ 10 ] , (ByteArray new: 200 withAll: $x asInteger) , #[ 10 ] , 'cd' asByteArray window: 7.
+	lines := stream lazyLinesMaxBytes: 50.
+	self assert: lines printString equals: 'a LazySequence (aWebFetchBodyStream lazyLinesMaxBytes: 50)'.
+	seen := OrderedCollection new.
+	self should: [ lines do: [ :each | seen add: each ] ] raise: LazyWebFetchLineTooLong.
+	self assert: seen asArray equals: #( 'ab' ).
+	self assert: (self callOf: stream) isClosed.
+	self assert: (self callOf: stream) error class equals: WebFetchAborted.
+	self assert: host openCount equals: 0.
+	stream := self openScripted: 'ab' asByteArray , #[ 10 ] , (ByteArray new: 50 withAll: $x asInteger) window: 7.
+	self assert: ((stream lazyLinesMaxBytes: 50) collect: [ :each | each size ]) asArray equals: #( 2 50 ).
+	self should: [ stream lazyLinesMaxBytes: 0 ] raise: LazyError.
+	self assert: host openCount equals: 0
+]
+
+{ #category : 'tests' }
 LazyWebFetchTest >> testOnceOnlyNeverReissued [
 
 	| stream lines chunks |

@@ -88,8 +88,12 @@ once-only sequences over the body of a streaming request (`WebFetchBodyStream`):
 `lazyChunks` answers the bytes as the reads of the body deliver them (ByteArrays of at most 16 KiB);
 `lazyLines` splits them on LF and CR LF, also across chunks, and decodes each line as WHATWG's UTF-8
 decode does (as WebFetch's event sources and the browsers' `TextDecoder`: U+FFFD for a byte that is
-not UTF-8, a byte order mark before the first line dropped); the last line without LF comes too. Both
-read from where the stream is, and close it when they end: at the end of the body the call
+not UTF-8, a byte order mark before the first line dropped); the last line without LF comes too. A
+line has at most 1 MiB before its LF (`lazyLinesMaxBytes: n` sets another limit): a longer one
+signals `LazyWebFetchLineTooLong` after the lines before it, without reading on, so a body without
+LF (binary data, a stream that never ends) fails instead of filling memory. One `nextBatch` of the
+lines reads as many chunks as its next line spans (it cannot answer a part of a line), the one
+exception to one read per `nextBatch`. Both read from where the stream is, and close it when they end: at the end of the body the call
 finishes, while an early stop (`take: 3`), an error or `terminate` aborts it, and the host stops
 reading. The request is never made again: a second terminal signals `LazyAlreadyConsumed`. When no
 byte is there, `nextBatch` waits inside the body stream's read, on the semaphore of its call that
@@ -202,6 +206,8 @@ baseline does not load them).
   lazy ones.
 - 2026-12-05: `lazyLines` splits a short read in a copy of its size: its searches no longer run over
   the 16 KiB buffer, so a chunk costs its size (64 KiB in 64-byte reads: 36.8 -> 1.19 ms on Cog).
+- 2026-12-05: `lazyLines` lines have at most 1 MiB, `lazyLinesMaxBytes:` sets another limit; a
+  longer line signals `LazyWebFetchLineTooLong` (a body without LF no longer fills memory).
 
 ## License
 
