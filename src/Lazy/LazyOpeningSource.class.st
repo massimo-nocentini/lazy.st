@@ -1,7 +1,7 @@
 "
 I am the source of `LazySequence opening: aBlock` and `LazySequence openingCursor: aBlock`: each terminal (each cursor) evaluates aBlock, which answers a fresh native source, and reads it; so I am re-iterable, and I hold no resource myself.
 
-- `opening:` (kind #batch): aBlock answers a batch source, read through a `LazyBatchCursor` (pull) or batch by batch (push). A batch source understands `nextBatch` (a non-empty sequenceable collection of the next elements, or nil at the end; it signals a failure of the source at the call that would answer the failed element, after the elements before it) and `close` (idempotent), and optionally `canSkipFailed` and `skipFailed` (pass the failed element; see `LazySequence>>skipFailed:do:`).
+- `opening:` (kind #batch): aBlock answers a batch source, read through a `LazyBatchCursor` (pull) or batch by batch (push). A batch source understands `nextBatch` (a non-empty sequenceable collection of the next elements, or nil at the end; it signals a failure of the source at the call that would answer the failed element, after the elements before it) and `close` (idempotent), and optionally `canSkipFailed` and `skipFailed` (pass the failed element; see `LazySequence>>skipFailed:do:`). `nextBatch` may wait: an asynchronous producer waits inside it (WebFetch's chunks on the semaphore of their call); I never poll.
 - `openingCursor:` (kind #cursor): aBlock answers an object with `next` (nil at the end: nil cannot be an element) and `close`, and optionally `canSkipFailed`/`skipFailed`; read through a `LazyOpenedCursor`.
 
 The source is closed when the chain closes: at the end, on an error, on an early stop (`take:`, `detect:`, ...), on a non-local return and on `Process>>terminate`.

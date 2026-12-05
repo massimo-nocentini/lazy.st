@@ -7,11 +7,16 @@ LAZY_TEST_PACKAGES  the packages, separated by spaces (by default every loaded p
 
 It prints, for each package,
 
-	<package>: <run> run, <passed> passed, <failures> failures, <errors> errors, <seconds> s
+	<package>: <run> run, <passed> passed, <failures> failures, <errors> errors, <skipped> skipped, <seconds> s
 
 then 'failed <Class>>#<selector>' or 'error <Class>>#<selector> <description>' for each test that
-did not pass, and 'Lazy tests: PASS' or 'Lazy tests: FAIL', and exits with status 1 when a test did
-not pass or no test ran.  The SUnit runner is called directly (not the test command line handler),
+did not pass, 'skipped <Class>>#<selector>' for each test that skipped itself (the live tests of
+Lazy-WebFetch-Tests off WebAssembly or without a server), and 'Lazy tests: PASS' or 'Lazy tests:
+FAIL', and exits with status 1 when a test did not pass or no test ran.
+
+The live tests of Lazy-WebFetch-Tests (LazyWebFetchLiveTest, a WebFetchLiveTest) take their server
+from WEB_FETCH_SERVER in the environment or, as web-fetch.st's run-webfetch.st does, from the first
+word of the file webfetch.lane in the working directory (scripts/webfetch-lane.sh writes both).  The SUnit runner is called directly (not the test command line handler),
 so the file runs the same way on the native VMs and on the WebAssembly VM of node.  No exclamation
 mark in this file: the chunk reader of st would split there."
 
@@ -24,6 +29,10 @@ packages := names isEmpty
 	ifTrue: [ (PackageOrganizer default packageNames select: [ :each |
 		(each = 'Lazy' or: [ each beginsWith: 'Lazy-' ]) and: [ each endsWith: 'Tests' ] ]) asSortedCollection asArray ]
 	ifFalse: [ (names substrings: ' ') asArray ].
+(environment at: 'WEB_FETCH_SERVER' ifAbsent: [ nil ]) ifNil: [
+	'webfetch.lane' asFileReference exists ifTrue: [
+		Smalltalk globals at: #WebFetchLiveTest ifPresent: [ :live |
+			live server: 'webfetch.lane' asFileReference contents substrings first ] ] ].
 failed := false.
 total := 0.
 packages do: [ :name |
@@ -38,14 +47,17 @@ packages do: [ :name |
 	out
 		nextPutAll: name; nextPutAll: ': ';
 		print: result runCount; nextPutAll: ' run, ';
-		print: result passed size; nextPutAll: ' passed, ';
+		print: result runCount - result failures size - result errors size - result skipped size; nextPutAll: ' passed, ';
 		print: result failures size; nextPutAll: ' failures, ';
 		print: result errors size; nextPutAll: ' errors, ';
+		print: result skipped size; nextPutAll: ' skipped, ';
 		print: (seconds roundTo: 0.01); nextPutAll: ' s'; nextPutAll: lineEnd.
 	result failures do: [ :each |
 		out nextPutAll: 'failed '; nextPutAll: each class name; nextPutAll: '>>#'; nextPutAll: each selector; nextPutAll: lineEnd ].
 	result errors do: [ :each |
 		out nextPutAll: 'error '; nextPutAll: each class name; nextPutAll: '>>#'; nextPutAll: each selector; nextPutAll: lineEnd ].
+	result skipped do: [ :each |
+		out nextPutAll: 'skipped '; nextPutAll: each class name; nextPutAll: '>>#'; nextPutAll: each selector; nextPutAll: lineEnd ].
 	(result failures notEmpty or: [ result errors notEmpty ]) ifTrue: [ failed := true ].
 	out flush ].
 total = 0 ifTrue: [ failed := true. out nextPutAll: 'no test ran'; nextPutAll: lineEnd ].

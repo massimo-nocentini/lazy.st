@@ -9,11 +9,12 @@ The baseline of Lazy (lazy.st): opt-in lazy sequences for Pharo 12 to 15. `aColl
 - `SQLite` (`Lazy-SQLite`: `SQLiteConnection>>lazyQuery:`, `lazyQuery:with:`, `SQLiteStatement>>lazyRowsWith:`, `SQLiteCursor>>lazy`; and `Lazy-SQLite-Tests`);
 - `SimdCSV` (`Lazy-SimdCSV`: `SimdCSV class>>lazyRecordsFrom:`, `lazyRecordsFrom:configure:`, `SimdCSVReader>>lazy`; and `Lazy-SimdCSV-Tests`);
 - `ProducerBenchmarks` (`Lazy-Producers-Benchmarks`: `LazyProducerBenchmark`, the pipelines and the gate G-L of the design over SQLite and SimdCSV);
+- `WebFetch` (`Lazy-WebFetch`: `WebFetchBodyStream>>lazyChunks`, `lazyLines`; and `Lazy-WebFetch-Tests`);
 - `default` loads `Core` and `Tests`.
 
 ## Dependencies
 
-`Core`, `Tests` and `Benchmarks` need nothing but the stock images. `SQLite` needs sqlite.st (with `SQLiteCursor>>nextBatch`, its batch source protocol) and `SimdCSV` needs simdcsv.st (with the public `SimdCSVReader>>nextBatch`) already in the image, as in the batteries image: the baseline does not load them, and the producers' repositories do not depend on this one.
+`Core`, `Tests` and `Benchmarks` need nothing but the stock images. `SQLite` needs sqlite.st (with `SQLiteCursor>>nextBatch`, its batch source protocol) and `SimdCSV` needs simdcsv.st (with the public `SimdCSVReader>>nextBatch`) already in the image, as in the batteries image; `WebFetch` needs web-fetch.st's packages `WebFetch` and `WebFetch-Tests` (its group `default`, in the batteries image too). The baseline does not load them, and the producers' repositories do not depend on this one.
 "
 Class {
 	#name : 'BaselineOfLazy',
@@ -34,7 +35,9 @@ BaselineOfLazy >> baseline: spec [
 			package: 'Lazy-SQLite-Tests' with: [ spec requires: #( 'Lazy-SQLite' ) ];
 			package: 'Lazy-SimdCSV' with: [ spec requires: #( 'Lazy' ) ];
 			package: 'Lazy-SimdCSV-Tests' with: [ spec requires: #( 'Lazy-SimdCSV' ) ];
-			package: 'Lazy-Producers-Benchmarks' with: [ spec requires: #( 'Lazy-SQLite' 'Lazy-SimdCSV' ) ].
+			package: 'Lazy-Producers-Benchmarks' with: [ spec requires: #( 'Lazy-SQLite' 'Lazy-SimdCSV' ) ];
+			package: 'Lazy-WebFetch' with: [ spec requires: #( 'Lazy' ) ];
+			package: 'Lazy-WebFetch-Tests' with: [ spec requires: #( 'Lazy-WebFetch' ) ].
 		spec
 			group: 'Core' with: #( 'Lazy' );
 			group: 'Tests' with: #( 'Lazy-Tests' );
@@ -42,5 +45,6 @@ BaselineOfLazy >> baseline: spec [
 			group: 'SQLite' with: #( 'Lazy-SQLite' 'Lazy-SQLite-Tests' );
 			group: 'SimdCSV' with: #( 'Lazy-SimdCSV' 'Lazy-SimdCSV-Tests' );
 			group: 'ProducerBenchmarks' with: #( 'Lazy-Producers-Benchmarks' );
+			group: 'WebFetch' with: #( 'Lazy-WebFetch' 'Lazy-WebFetch-Tests' );
 			group: 'default' with: #( 'Core' 'Tests' ) ]
 ]

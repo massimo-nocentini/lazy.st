@@ -77,6 +77,30 @@ consumer; an early stop closes the cursor or reader at once (another connection 
 a failure is signalled after the elements before it. `skipFailed:` skips SimdCSV's bad records;
 SQLite's cursor cannot skip (a failure resets its statement).
 
+With web-fetch.st (HTTP for Pharo on WebAssembly) in the image, the group `WebFetch` adds two
+once-only sequences over the body of a streaming request (`WebFetchBodyStream`):
+
+```smalltalk
+(WebFetch request: url) stream: [ :body | (body lazyLines select: [ :line | line beginsWith: 'data: ' ]) first: 10 ].
+(WebFetch request: url) stream: [ :body | body lazyChunks inject: 0 into: [ :sum :chunk | sum + chunk size ] ].
+```
+
+`lazyChunks` answers the bytes as the reads of the body deliver them (ByteArrays of at most 16 KiB);
+`lazyLines` splits them on LF and CR LF, also across chunks, and decodes each line as WHATWG's UTF-8
+decode does (as WebFetch's event sources and the browsers' `TextDecoder`: U+FFFD for a byte that is
+not UTF-8, a byte order mark before the first line dropped); the last line without LF comes too. Both
+read from where the stream is, and close it when they end: at the end of the body the call
+finishes, while an early stop (`take: 3`), an error or `terminate` aborts it, and the host stops
+reading. The request is never made again: a second terminal signals `LazyAlreadyConsumed`. When no
+byte is there, `nextBatch` waits inside the body stream's read, on the semaphore of its call that
+the host signals, so the process sleeps while the others run (on WebAssembly the VM returns to the
+JavaScript event loop); nothing polls. In the UI process that wait freezes the UI, as a blocking
+read does: fork the pipeline. Inside an FFI callback a read that would wait signals
+`WebFetchInCallback` (bytes already there are read): a terminal then aborts the call while it
+unwinds, and a `cursor` stays open and reads on after the callback. WebFetch reads over the network
+only on WebAssembly: natively its requests signal `WebFetchUnavailable`, and the tests use the fake
+host of WebFetch's own tests.
+
 ## Loading
 
 ```smalltalk
@@ -88,14 +112,23 @@ Metacello new
 
 Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`), `SQLite`
 (`Lazy-SQLite`, `Lazy-SQLite-Tests`), `SimdCSV` (`Lazy-SimdCSV`, `Lazy-SimdCSV-Tests`),
-`ProducerBenchmarks` (`Lazy-Producers-Benchmarks`), `default` (`Core` and `Tests`). The producer
-groups need sqlite.st and simdcsv.st in the image already (the baseline does not load them).
+`ProducerBenchmarks` (`Lazy-Producers-Benchmarks`), `WebFetch` (`Lazy-WebFetch`,
+`Lazy-WebFetch-Tests`), `default` (`Core` and `Tests`). The producer groups need sqlite.st,
+simdcsv.st and web-fetch.st (its packages `WebFetch` and `WebFetch-Tests`) in the image already (the
+baseline does not load them).
 
 ## Scripts
 
 - `scripts/run-tests.sh <vm-dir> <image>`: loads `Core` and `Tests` into a copy of the image
   (`scripts/load.st`, with its checks) and runs the tests (`scripts/run-tests.st`); `<vm-dir>`
   is a native VM directory or the `node/` directory of a WebAssembly build.
+- `scripts/webfetch-lane.sh <wasm-dir> <image> <pharo-vm>`: `Lazy-WebFetch` on the WebAssembly VM
+  of node (`<wasm-dir>/node/pharo` of a pharo-vm build with WebFetch and the FFI), against the server
+  of the VM's lane 81 (`<pharo-vm>/tests/wasm/lib/fetch-http.mjs`): `run-tests.sh` with the groups
+  `Core Tests WebFetch` over an image with web-fetch.st (all tests pass and none is skipped: the live
+  tests `LazyWebFetchLiveTest` go to the server), then `scripts/webfetch-callback.st`, the sequences
+  while a real FFI callback runs (`lazy callback: N of N`). `run-tests.st` prints the skipped tests
+  and gives the live tests the server of `WEB_FETCH_SERVER` or of the file `webfetch.lane`.
 - `scripts/bench.sh <vm-dir> <image>`: loads `Core` and `Benchmarks` into a copy of the image and
   runs `LazyBenchmark` pinned to one core (`LAZY_CORE`, 41 by default): the pipeline
   `collect:`/`select:` over a million integers, summed whole (W1) or after `take: 1000` (W2), by
@@ -155,6 +188,10 @@ groups need sqlite.st and simdcsv.st in the image already (the baseline does not
   their tests; `LazySequence fromBatchSource:`/`fromCursor:` (once-only native sources);
   `LazyProducerBenchmark` and `scripts/producer-bench.sh` (the gate G-L: T1, T2, T4, T5 pass on
   Cog and WebAssembly; T3 fails, as the producer's own early stop over the same 2000 rows does).
+- 2026-12-05: `Lazy-WebFetch` (`WebFetchBodyStream>>lazyChunks`, `lazyLines`: once-only, waiting
+  inside `nextBatch` on the semaphore of the call, refused in an FFI callback) with its tests (the
+  fake host natively and on WebAssembly, the live server of lane 81 on node);
+  `scripts/webfetch-lane.sh`, `scripts/webfetch-callback.st`; `run-tests.st` prints skipped tests.
 
 ## License
 
