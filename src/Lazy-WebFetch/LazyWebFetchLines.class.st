@@ -14,7 +14,8 @@ Class {
 		'lines',
 		'atStart',
 		'ended',
-		'high'
+		'high',
+		'chunk'
 	],
 	#classVars : [
 		'HighBytes'
@@ -36,18 +37,18 @@ LazyWebFetchLines class >> highBytes [
 
 { #category : 'private' }
 LazyWebFetchLines >> addLine: aByteArray from: start to: stop [
-	"Queue the line of the bytes start to stop of aByteArray (my buffer, or the bytes of a line that spans chunks), without its LF and the CR before it, decoded; for the first line, without the byte order mark before it. A line of my buffer that is ASCII is copied as it is; the decoder reads the others, from their first byte of 128 or more (which is in the line: its search never runs past the line)"
+	"Queue the line of the bytes start to stop of aByteArray (the chunk being split, or the bytes of a line that spans chunks), without its LF and the CR before it, decoded; for the first line, without the byte order mark before it. A line of the chunk that is ASCII is copied as it is; the decoder reads the others, from their first byte of 128 or more (which is in the line: its search never runs past the line)"
 
 	| from size |
 	from := start.
 	(atStart and: [ stop - start >= 2 and: [ (aByteArray at: start) = 16rEF and: [ (aByteArray at: start + 1) = 16rBB and: [ (aByteArray at: start + 2) = 16rBF ] ] ] ])
 		ifTrue: [ from := start + 3 ].
 	atStart := false.
-	(aByteArray == buffer and: [ self isAsciiFrom: from to: stop ]) ifFalse: [
+	(aByteArray == chunk and: [ self isAsciiFrom: from to: stop ]) ifFalse: [
 		^ lines addLast: (WebFetchEventParser decodeUtf8: aByteArray from: from to: stop) ].
 	size := stop - from + 1.
 	lines addLast: ((ByteString new: size)
-		replaceFrom: 1 to: size with: buffer startingAt: from;
+		replaceFrom: 1 to: size with: chunk startingAt: from;
 		yourself)
 ]
 
@@ -61,23 +62,23 @@ LazyWebFetchLines >> close [
 
 { #category : 'private' }
 LazyWebFetchLines >> isAsciiFrom: start to: stop [
-	"Whether my buffer has no byte of 128 or more from start to stop. high is the first such byte at or after the lines before (0: none up to the end of the buffer); the lines of a chunk come in order, so each search starts after the one before and a chunk is searched once"
+	"Whether the chunk being split has no byte of 128 or more from start to stop. high is the first such byte at or after the lines before (0: none up to the end of the chunk); the lines of a chunk come in order, so each search starts after the one before and a chunk is searched once"
 
 	high = 0 ifTrue: [ ^ true ].
-	high < start ifTrue: [ high := ByteString findFirstInString: buffer inSet: self class highBytes startingAt: start ].
+	high < start ifTrue: [ high := ByteString findFirstInString: chunk inSet: self class highBytes startingAt: start ].
 	^ high = 0 or: [ high > stop ]
 ]
 
 { #category : 'private' }
 LazyWebFetchLines >> lineFrom: start to: stop [
-	"Queue the line that ends in my buffer at stop (before its LF): the waiting bytes of the chunks before, then those of my buffer from start to stop, without a CR at the end"
+	"Queue the line that ends in the chunk at stop (before its LF): the waiting bytes of the chunks before, then those of the chunk from start to stop, without a CR at the end"
 
 	| bytes last |
 	partial position = 0 ifTrue: [
 		last := stop.
-		(last >= start and: [ (buffer at: last) = 13 ]) ifTrue: [ last := last - 1 ].
-		^ self addLine: buffer from: start to: last ].
-	partial next: stop - start + 1 putAll: buffer startingAt: start.
+		(last >= start and: [ (chunk at: last) = 13 ]) ifTrue: [ last := last - 1 ].
+		^ self addLine: chunk from: start to: last ].
+	partial next: stop - start + 1 putAll: chunk startingAt: start.
 	bytes := partial contents.
 	partial resetContents.
 	last := bytes size.
@@ -100,7 +101,7 @@ LazyWebFetchLines >> nextBatch [
 
 { #category : 'private' }
 LazyWebFetchLines >> readLines [
-	"Read one chunk (waiting for it) and queue its complete lines; the bytes after its last LF wait in partial. At the end of the body, queue the last line when it has bytes"
+	"Read one chunk (waiting for it) and queue its complete lines; the bytes after its last LF wait in partial. At the end of the body, queue the last line when it has bytes. A read of fewer bytes than my buffer holds is split in a copy of its size: the searches of the primitives run to the end of their argument, and the end of my buffer holds the stale bytes of earlier reads, so each chunk costs its size, not 16 KiB"
 
 	| count start lf bytes |
 	(count := self readChunk) = 0 ifTrue: [
@@ -111,12 +112,16 @@ LazyWebFetchLines >> readLines [
 			self addLine: bytes from: 1 to: bytes size.
 			lines last isEmpty ifTrue: [ lines removeLast ] ].
 		^ self ].
+	chunk := count = buffer size
+		ifTrue: [ buffer ]
+		ifFalse: [ buffer copyFrom: 1 to: count ].
 	start := 1.
-	high := ByteString findFirstInString: buffer inSet: self class highBytes startingAt: 1.
-	[ (lf := buffer indexOf: 10 startingAt: start) between: 1 and: count ] whileTrue: [
+	high := ByteString findFirstInString: chunk inSet: self class highBytes startingAt: 1.
+	[ (lf := chunk indexOf: 10 startingAt: start) > 0 ] whileTrue: [
 		self lineFrom: start to: lf - 1.
 		start := lf + 1 ].
-	start <= count ifTrue: [ partial next: count - start + 1 putAll: buffer startingAt: start ]
+	start <= count ifTrue: [ partial next: count - start + 1 putAll: chunk startingAt: start ].
+	chunk := nil
 ]
 
 { #category : 'initialization' }

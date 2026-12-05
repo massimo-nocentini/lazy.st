@@ -200,6 +200,8 @@ baseline does not load them).
   `scripts/webfetch-lane.sh`, `scripts/webfetch-callback.st`; `run-tests.st` prints skipped tests.
 - 2026-12-05: `scripts/webfetch-bench.st`: WebFetch's eager reads with and without lazy.st, and the
   lazy ones.
+- 2026-12-05: `lazyLines` splits a short read in a copy of its size: its searches no longer run over
+  the 16 KiB buffer, so a chunk costs its size (64 KiB in 64-byte reads: 36.8 -> 1.19 ms on Cog).
 
 ## License
 
