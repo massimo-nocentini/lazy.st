@@ -80,10 +80,20 @@ LazyCursor >> closeQuietly [
 
 { #category : 'enumerating' }
 LazyCursor >> do: aBlock [
-	"Evaluate aBlock with each of the remaining elements, then close me, also when the stack unwinds"
+	"Evaluate aBlock with each of the remaining elements, then close me, also when the stack unwinds (basicNext, inlined when nothing was peeked: aBlock may peek)"
 
 	| each |
-	[ [ (each := self basicNext) == end ] whileFalse: [ aBlock value: each ] ]
+	[
+	[
+	(hasPeeked or: [ finished ])
+		ifTrue: [ (each := self basicNext) ~~ end ]
+		ifFalse: [
+			(each := chain basicNext) == end
+				ifTrue: [
+					finished := true.
+					chain close.
+					false ]
+				ifFalse: [ true ] ] ] whileTrue: [ aBlock value: each ] ]
 		ifCurtailed: [ self closeQuietly ].
 	self close
 ]
@@ -105,10 +115,17 @@ LazyCursor >> isClosed [
 
 { #category : 'reading' }
 LazyCursor >> next [
-	"The next element, or nil at the end"
+	"The next element, or nil at the end (basicNext, inlined when nothing was peeked)"
 
 	| each |
-	(each := self basicNext) == end ifTrue: [ ^ nil ].
+	(hasPeeked or: [ finished ]) ifTrue: [
+		(each := self basicNext) == end ifTrue: [ ^ nil ].
+		^ each ].
+	each := chain basicNext.
+	each == end ifTrue: [
+		finished := true.
+		chain close.
+		^ nil ].
 	^ each
 ]
 
@@ -126,10 +143,17 @@ LazyCursor >> next: anInteger [
 
 { #category : 'reading' }
 LazyCursor >> nextIfEnd: aBlock [
-	"The next element, or the value of aBlock at the end"
+	"The next element, or the value of aBlock at the end (basicNext, inlined when nothing was peeked)"
 
 	| each |
-	(each := self basicNext) == end ifTrue: [ ^ aBlock value ].
+	(hasPeeked or: [ finished ]) ifTrue: [
+		(each := self basicNext) == end ifTrue: [ ^ aBlock value ].
+		^ each ].
+	each := chain basicNext.
+	each == end ifTrue: [
+		finished := true.
+		chain close.
+		^ aBlock value ].
 	^ each
 ]
 

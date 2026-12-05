@@ -45,7 +45,8 @@ LazyTake >> pushAllButLastInto: aBlock [
 	taken := 0.
 	limit := count.
 	source pushInto: [ :each |
-		(taken := taken + 1) = limit ifTrue: [ ^ Array with: each ].
+		taken := taken + 1.
+		taken < limit ifFalse: [ ^ Array with: each ].
 		aBlock value: each ].
 	^ nil
 ]

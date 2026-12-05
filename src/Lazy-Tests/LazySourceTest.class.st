@@ -44,6 +44,34 @@ LazySourceTest >> testCollections [
 ]
 
 { #category : 'tests' }
+LazySourceTest >> testIntervals [
+	"An Interval answers by pull what its do: answers, whichever cursor reads it (LazyIntervalCursor for an ascending one of integers)"
+
+	| intervals |
+	intervals := {
+		             (1 to: 0).
+		             (1 to: 1).
+		             (1 to: 10).
+		             (1 to: 10 by: 3).
+		             (1 to: 11 by: 5).
+		             (-3 to: 3).
+		             (1 to: 5.5).
+		             (10 to: 1 by: -3).
+		             (5 to: 1 by: -1).
+		             (0 to: 1 by: 1 / 3).
+		             (0.0 to: 1.0 by: 0.1).
+		             (1 / 2 to: 7 / 2) }.
+	intervals do: [ :interval |
+		| expected |
+		expected := Array new: interval size streamContents: [ :stream | interval do: [ :each | stream nextPut: each ] ].
+		self assertReiterable: interval lazy equals: expected.
+		self assert: ((interval lazy collect: [ :x | x ]) take: 3) cursor upToEnd equals: (expected first: (3 min: expected size)) ].
+	self assert: ((1 to: 10) lazy newCursorEnd: Object new) class equals: LazyIntervalCursor.
+	self assert: ((10 to: 1 by: -1) lazy newCursorEnd: Object new) class equals: LazyIndexCursor.
+	self assert: ((0.0 to: 1.0 by: 0.1) lazy newCursorEnd: Object new) class equals: LazyIndexCursor
+]
+
+{ #category : 'tests' }
 LazySourceTest >> testCollectionReadAtEachStep [
 
 	| elements cursor |

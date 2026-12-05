@@ -1,5 +1,5 @@
 "
-I am the source of `aCollection lazy` and `LazySequence on: aCollection`: the elements of the collection in the order of its `do:`, re-iterable. I read the collection at each step and copy nothing, except that a cursor on a collection that is not sequenceable (a Set, a Dictionary: its values) iterates an Array copy made when the cursor opens. Changing the collection during an iteration is the caller's business, as with `do:`.
+I am the source of `aCollection lazy` and `LazySequence on: aCollection`: the elements of the collection in the order of its `do:`, re-iterable. I read the collection at each step and copy nothing, except that a cursor on a collection that is not sequenceable (a Set, a Dictionary: its values) iterates an Array copy made when the cursor opens, and a cursor on an Interval of integers computes its elements by addition (the values of `Interval>>do:`). Changing the collection during an iteration is the caller's business, as with `do:`.
 "
 Class {
 	#name : 'LazyCollectionSource',
@@ -15,6 +15,7 @@ Class {
 { #category : 'private' }
 LazyCollectionSource >> newCursorEnd: anObject [
 
+	(LazyIntervalCursor canRead: collection) ifTrue: [ ^ LazyIntervalCursor new setInterval: collection end: anObject ].
 	^ LazyIndexCursor new
 		  setCollection: (collection isSequenceable
 				   ifTrue: [ collection ]

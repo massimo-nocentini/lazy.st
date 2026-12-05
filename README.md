@@ -48,13 +48,20 @@ Metacello new
 	load: #( 'Core' )
 ```
 
-Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `default` (both).
+Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `Benchmarks` (`Lazy-Benchmarks`), `default`
+(`Core` and `Tests`).
 
 ## Scripts
 
 - `scripts/run-tests.sh <vm-dir> <image>`: loads `Core` and `Tests` into a copy of the image
   (`scripts/load.st`, with its checks) and runs the tests (`scripts/run-tests.st`); `<vm-dir>`
   is a native VM directory or the `node/` directory of a WebAssembly build.
+- `scripts/bench.sh <vm-dir> <image>`: loads `Core` and `Benchmarks` into a copy of the image and
+  runs `LazyBenchmark` pinned to one core (`LAZY_CORE`, 41 by default): the pipeline
+  `collect:`/`select:` over a million integers, summed whole (W1) or after `take: 1000` (W2), by
+  pull (`cursor`, `next`) and push (`do:`, `inject:into:`), against a loop that calls the same
+  blocks, Pharo's eager `collect:`/`select:`, and the numbers that the design's prototype measured
+  on the same kind of VM.
 - `scripts/eager-regression.sh <vm-dir> <image>`: times Pharo's eager collection operations
   (`collect:`, `select:`, `reject:`, `detect:ifNone:`, `inject:into:`, `do:`, `with:collect:`,
   `first:`, `allSatisfy:` on Array, OrderedCollection, Interval, ByteString, Set, Dictionary of
@@ -68,6 +75,9 @@ Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `default` (both).
 
 - 2026-12-05: package `Lazy` (sequences, sources, stages, terminals, `LazyCursor`, errors),
   `Lazy-Tests`, the test and load scripts; the eager regression check.
+- 2026-12-05: `Lazy-Benchmarks` (`LazyBenchmark`, `scripts/bench.sh`); faster pull: an Interval
+  of integers is read by addition, `LazyCursor>>next`/`nextIfEnd:`/`do:` read the chain directly,
+  `take:` tests its count before the end.
 
 ## License
 

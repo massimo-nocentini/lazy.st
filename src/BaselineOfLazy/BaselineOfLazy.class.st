@@ -5,6 +5,7 @@ The baseline of Lazy (lazy.st): opt-in lazy sequences for Pharo 12 to 15. `aColl
 
 - `Core` (the package `Lazy`: the sequences, their sources, stages and terminals, the cursors and the errors);
 - `Tests` (`Lazy-Tests`);
+- `Benchmarks` (`Lazy-Benchmarks`: `LazyBenchmark`, the pipelines of the design study against its prototype's numbers);
 - `default` loads `Core` and `Tests`.
 
 ## Dependencies
@@ -24,9 +25,11 @@ BaselineOfLazy >> baseline: spec [
 	spec for: #common do: [
 		spec
 			package: 'Lazy';
-			package: 'Lazy-Tests' with: [ spec requires: #( 'Lazy' ) ].
+			package: 'Lazy-Tests' with: [ spec requires: #( 'Lazy' ) ];
+			package: 'Lazy-Benchmarks' with: [ spec requires: #( 'Lazy' ) ].
 		spec
 			group: 'Core' with: #( 'Lazy' );
 			group: 'Tests' with: #( 'Lazy-Tests' );
+			group: 'Benchmarks' with: #( 'Lazy-Benchmarks' );
 			group: 'default' with: #( 'Core' 'Tests' ) ]
 ]
