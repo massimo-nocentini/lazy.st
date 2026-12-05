@@ -1,5 +1,5 @@
 "
-I check `lazyChunks` and `lazyLines` of `WebFetchBodyStream` with the fake host of WebFetch's tests (`WebFetchTestHost`, installed by `WebFetchTestCase`), natively as on WebAssembly: the chunks are the reads (at most the window of the call, at most 16 KiB); the lines are the same at every chunk size; the end of the body finishes the call, while `take: 3` closes the stream and aborts the call (before it hands out the third element, by pull); a forked reader waits on the semaphore of its call, and makes no call to the host while it waits (no polling), while other processes and another reader run; in an FFI callback a read that would wait signals `WebFetchInCallback` (a terminal then aborts the call; a cursor stays open and reads on after the callback), and bytes that are there are read; an error of the body comes after the lines before it; terminating a waiting reader aborts the call; a body is read once and its request never made again; the sequences read from where the stream is. The tearDown of `WebFetchTestCase` checks that no call stays open.
+I check `lazyChunks` and `lazyLines` of `WebFetchBodyStream` with the fake host of WebFetch's tests (`WebFetchTestHost`, installed by `WebFetchTestCase`), natively as on WebAssembly: the chunks are the reads (at most the window of the call, at most 16 KiB); the lines are the same at every chunk size; the end of the body finishes the call, while `take: 3` closes the stream and aborts the call (before it hands out the third element, by pull); a forked reader waits on the semaphore of its call, and makes no call to the host while it waits (no polling), while other processes and another reader run; in an FFI callback a read that would wait signals `WebFetchInCallback` (a terminal then aborts the call; a cursor stays open and reads on after the callback), and bytes that are there are read; an error of the body comes after the lines before it; terminating a waiting reader aborts the call; a body is read once and its request never made again; the sequences read from where the stream is; after a restart a cursor ends with WebFetchSessionEnded. The tearDown of `WebFetchTestCase` checks that no call stays open.
 "
 Class {
 	#name : 'LazyWebFetchTest',
@@ -210,6 +210,30 @@ LazyWebFetchTest >> testOnceOnlyNeverReissued [
 	self deny: chunks isEmpty.
 	self should: [ chunks asArray ] raise: LazyAlreadyConsumed.
 	self assert: host requests size equals: 2.
+	self assert: host openCount equals: 0
+]
+
+{ #category : 'tests' }
+LazyWebFetchTest >> testRestartEndsTheSequence [
+	"After a save and a restart, simulated as WebFetch's own lifecycle test does (another session, the host's handle lost, WebFetchCall startUp: true), a cursor answers the lines it holds, then its next read signals WebFetchSessionEnded, WebFetch's error for a call of an ended session; the call is closed, and closing the cursor does nothing more"
+
+	| stream id call cursor |
+	stream := self openPending: 'restart'.
+	id := host lastId.
+	call := self callOf: stream.
+	host pushBytes: 'one' asByteArray , #[ 10 ] , 'two' asByteArray , #[ 10 ] , 'thr' asByteArray for: id.
+	cursor := stream lazyLines cursor.
+	self assert: cursor next equals: 'one'.
+	call session: Object new.
+	Smalltalk unregisterExternalObject: call semaphore.
+	host close: id.
+	WebFetchCall startUp: true.
+	self assert: cursor next equals: 'two'.
+	self should: [ cursor next ] raise: WebFetchSessionEnded.
+	self assert: call isClosed.
+	self assert: call error class equals: WebFetchSessionEnded.
+	cursor close.
+	self assert: cursor isClosed.
 	self assert: host openCount equals: 0
 ]
 

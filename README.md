@@ -88,18 +88,22 @@ once-only sequences over the body of a streaming request (`WebFetchBodyStream`):
 `lazyChunks` answers the bytes as the reads of the body deliver them (ByteArrays of at most 16 KiB);
 `lazyLines` splits them on LF and CR LF, also across chunks, and decodes each line as WHATWG's UTF-8
 decode does (as WebFetch's event sources and the browsers' `TextDecoder`: U+FFFD for a byte that is
-not UTF-8, a byte order mark before the first line dropped); the last line without LF comes too. A
-line has at most 1 MiB before its LF (`lazyLinesMaxBytes: n` sets another limit): a longer one
-signals `LazyWebFetchLineTooLong` after the lines before it, without reading on, so a body without
-LF (binary data, a stream that never ends) fails instead of filling memory. One `nextBatch` of the
-lines reads as many chunks as its next line spans (it cannot answer a part of a line), the one
-exception to one read per `nextBatch`. Both read from where the stream is, and close it when they end: at the end of the body the call
-finishes, while an early stop (`take: 3`), an error or `terminate` aborts it, and the host stops
-reading. The request is never made again: a second terminal signals `LazyAlreadyConsumed`. When no
-byte is there, `nextBatch` waits inside the body stream's read, on the semaphore of its call that
-the host signals, so the process sleeps while the others run (on WebAssembly the VM returns to the
-JavaScript event loop); nothing polls. In the UI process that wait freezes the UI, as a blocking
-read does: fork the pipeline. Inside an FFI callback a read that would wait signals
+not UTF-8, a byte order mark at the start of what it reads dropped: the start of the body when
+nothing was read before); the last line without LF comes too. A line has at most 1 MiB before its LF
+(`lazyLinesMaxBytes: n` sets another limit): a longer one signals `LazyWebFetchLineTooLong` after
+the lines before it, without reading on, so a body without LF (binary data, a stream that never
+ends) fails instead of filling memory. One `nextBatch` of the lines reads as many chunks as its next
+line spans (it cannot answer a part of a line), the one exception to one read per `nextBatch`. Both
+read from where the stream is, and close it when they end: at the end of the body the call finishes,
+while an early stop (`take: 3`), an error or `terminate` aborts it, and the host stops reading. The
+request is never made again: a second terminal of the same sequence signals `LazyAlreadyConsumed`,
+and a new `lazyLines` or `lazyChunks` of the same stream reads on from where it is (nothing after
+the end; `WebFetchAborted` once an early stop closed it). After a save and a restart, a cursor
+answers what it holds, then signals `WebFetchSessionEnded` (WebFetch's error for a call of an ended
+session). When no byte is there, `nextBatch` waits inside the body stream's read, on the semaphore
+of its call that the host signals, so the process sleeps while the others run (on WebAssembly the VM
+returns to the JavaScript event loop); nothing polls. In the UI process that wait freezes the UI, as
+a blocking read does: fork the pipeline. Inside an FFI callback a read that would wait signals
 `WebFetchInCallback` (bytes already there are read): a terminal then aborts the call while it
 unwinds, and a `cursor` stays open and reads on after the callback. WebFetch reads over the network
 only on WebAssembly: natively its requests signal `WebFetchUnavailable`, and the tests use the fake
@@ -137,8 +141,10 @@ baseline does not load them).
   taskset): WebFetch's eager reads of one body (`upToEnd`, `next:` 16 KiB at a time, `upToEnd` then
   decoded `lines`) and, when `Lazy-WebFetch` is loaded, `lazyChunks` and `lazyLines`, best of
   `LAZY_SAMPLES`; over the live server (WebAssembly, `/n?n=LAZY_BENCH_BYTES`) or the fake host of
-  WebFetch's tests (natively: 8 MiB of 64-byte ASCII lines). Run it in an image with and without
-  lazy.st to see that loading it changes none of WebFetch's eager reads.
+  WebFetch's tests (natively: 8 MiB of 64-byte ASCII lines). To see that loading lazy.st changes
+  none of WebFetch's eager reads, compare several images with and without it (layout pairs, as
+  `scripts/eager-regression.sh` builds them), interleaved and run from one folder: one image of each
+  differs by several percent from its memory layout alone.
 - `scripts/bench.sh <vm-dir> <image>`: loads `Core` and `Benchmarks` into a copy of the image and
   runs `LazyBenchmark` pinned to one core (`LAZY_CORE`, 41 by default): the pipeline
   `collect:`/`select:` over a million integers, summed whole (W1) or after `take: 1000` (W2), by
@@ -208,6 +214,8 @@ baseline does not load them).
   the 16 KiB buffer, so a chunk costs its size (64 KiB in 64-byte reads: 36.8 -> 1.19 ms on Cog).
 - 2026-12-05: `lazyLines` lines have at most 1 MiB, `lazyLinesMaxBytes:` sets another limit; a
   longer line signals `LazyWebFetchLineTooLong` (a body without LF no longer fills memory).
+- 2026-12-05: README: a byte order mark, a second sequence of one stream, the restart path
+  (`LazyWebFetchTest>>testRestartEndsTheSequence`), comparing images by layout pairs.
 
 ## License
 
