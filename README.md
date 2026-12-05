@@ -71,9 +71,11 @@ the public `SimdCSVReader>>nextBatch`), the groups `SQLite` and `SimdCSV` add:
 statement has one cursor at a time and signals `LazyCursorInUse` when it is opened inside its own
 iteration). `lazyRecordsFrom:configure:` is re-iterable over a String, a ByteArray or a file (a new
 reader, configured again, for each terminal) and once-only over a stream. Rows and records come a
-batch at a time (256 rows per batch for SQLite, 64 KiB growing to 1 MiB for SimdCSV), so the
-producer's own image code (SQL functions, collations, converters) runs up to a batch ahead of the
-consumer; an early stop closes the cursor or reader at once (another connection can then commit);
+batch at a time (for SQLite 16, 32, 64, 128, then 256 rows per batch, the connection's
+`firstBatchRows` doubling to its `rowsPerBatch`, with a sqlite.st that has
+`SQLiteLimits>>firstBatchRows`, 256 rows from the start with an older one; 64 KiB growing to 1 MiB
+for SimdCSV), so the producer's own image code (SQL functions, collations, converters) runs up to a
+batch ahead of the consumer; an early stop closes the cursor or reader at once (another connection can then commit);
 a failure is signalled after the elements before it. `skipFailed:` skips SimdCSV's bad records;
 SQLite's cursor cannot skip (a failure resets its statement).
 
@@ -155,6 +157,9 @@ groups need sqlite.st and simdcsv.st in the image already (the baseline does not
   their tests; `LazySequence fromBatchSource:`/`fromCursor:` (once-only native sources);
   `LazyProducerBenchmark` and `scripts/producer-bench.sh` (the gate G-L: T1, T2, T4, T5 pass on
   Cog and WebAssembly; T3 fails, as the producer's own early stop over the same 2000 rows does).
+- 2026-12-05: the texts of `LazySQLiteQuery`, `LazyProducerBenchmark` and this README say how
+  SQLite batches come with sqlite.st's first batch (`SQLiteLimits>>firstBatchRows`: a cursor first
+  read by `nextBatch` fetches 16 rows, then twice as many per call up to `rowsPerBatch`).
 
 ## License
 
