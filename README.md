@@ -129,6 +129,12 @@ baseline does not load them).
   tests `LazyWebFetchLiveTest` go to the server), then `scripts/webfetch-callback.st`, the sequences
   while a real FFI callback runs (`lazy callback: N of N`). `run-tests.st` prints the skipped tests
   and gives the live tests the server of `WEB_FETCH_SERVER` or of the file `webfetch.lane`.
+- `scripts/webfetch-bench.st` (run with `st --quit` in an image with web-fetch.st, pinned with
+  taskset): WebFetch's eager reads of one body (`upToEnd`, `next:` 16 KiB at a time, `upToEnd` then
+  decoded `lines`) and, when `Lazy-WebFetch` is loaded, `lazyChunks` and `lazyLines`, best of
+  `LAZY_SAMPLES`; over the live server (WebAssembly, `/n?n=LAZY_BENCH_BYTES`) or the fake host of
+  WebFetch's tests (natively: 8 MiB of 64-byte ASCII lines). Run it in an image with and without
+  lazy.st to see that loading it changes none of WebFetch's eager reads.
 - `scripts/bench.sh <vm-dir> <image>`: loads `Core` and `Benchmarks` into a copy of the image and
   runs `LazyBenchmark` pinned to one core (`LAZY_CORE`, 41 by default): the pipeline
   `collect:`/`select:` over a million integers, summed whole (W1) or after `take: 1000` (W2), by
@@ -192,6 +198,8 @@ baseline does not load them).
   inside `nextBatch` on the semaphore of the call, refused in an FFI callback) with its tests (the
   fake host natively and on WebAssembly, the live server of lane 81 on node);
   `scripts/webfetch-lane.sh`, `scripts/webfetch-callback.st`; `run-tests.st` prints skipped tests.
+- 2026-12-05: `scripts/webfetch-bench.st`: WebFetch's eager reads with and without lazy.st, and the
+  lazy ones.
 
 ## License
 
