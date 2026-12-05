@@ -55,11 +55,19 @@ Groups: `Core` (`Lazy`), `Tests` (`Lazy-Tests`), `default` (both).
 - `scripts/run-tests.sh <vm-dir> <image>`: loads `Core` and `Tests` into a copy of the image
   (`scripts/load.st`, with its checks) and runs the tests (`scripts/run-tests.st`); `<vm-dir>`
   is a native VM directory or the `node/` directory of a WebAssembly build.
+- `scripts/eager-regression.sh <vm-dir> <image>`: times Pharo's eager collection operations
+  (`collect:`, `select:`, `reject:`, `detect:ifNone:`, `inject:into:`, `do:`, `with:collect:`,
+  `first:`, `allSatisfy:` on Array, OrderedCollection, Interval, ByteString, Set, Dictionary of
+  10, 1000 and 1,000,000 elements; `scripts/eager-regression.st`) on copies of an image without
+  and with lazy.st, pinned to one core, in pairs of heap layouts that differ only by what was
+  loaded with Metacello, a dummy package or lazy.st (on Cog any change to an image moves eager
+  timings by several per cent: the script's header says why), and flags a cell when the best
+  layout with lazy.st is more than 2 % slower than the slowest one without it.
 
 ## Changes
 
 - 2026-12-05: package `Lazy` (sequences, sources, stages, terminals, `LazyCursor`, errors),
-  `Lazy-Tests`, the test and load scripts.
+  `Lazy-Tests`, the test and load scripts; the eager regression check.
 
 ## License
 
