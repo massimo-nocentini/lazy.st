@@ -10,6 +10,8 @@
 
  - a cursor of lazyChunks reads the chunk that is there in the callback, then a read that would
    wait signals WebFetchInCallback and leaves the call open; after the callback it reads the rest;
+ - a cursor of lazyLines keeps the start of a line that it read in the callback when a read that
+   would wait is refused, and the call open; after the callback it reads the whole line;
  - a terminal of lazyLines in the callback signals WebFetchInCallback, and its unwinding aborts the
    call: the server sees the request closed;
  - bytes that are there already are read in the callback;
@@ -66,6 +68,16 @@ check value: 'cursor next in the callback' value: read value: #( 'tick0' 'WebFet
 check value: 'the call open after the refusal' value: (stream instVarNamed: #call) isClosed value: false.
 read := got value: [ cursor upToEnd inject: '' into: [ :text :each | text , each asString ] ].
 check value: 'the cursor after the callback' value: read value: 'tick1tick2'.
+
+"a lines cursor in the callback: the first tick (no LF) waits in the cursor's partial line, the read that
+ would wait for the next tick is refused, the call stays open; after the callback the line is whole"
+stream := open value: '/dribble?ticks=3&ms=300'.
+cursor := stream lazyLines cursor.
+inCallback value: [ read := got value: [ cursor next ] ].
+check value: 'lines cursor next in the callback' value: read value: 'WebFetchInCallback'.
+check value: 'the call open after the refusal of a line' value: (stream instVarNamed: #call) isClosed value: false.
+read := got value: [ { cursor next. cursor next } ].
+check value: 'the lines cursor after the callback' value: read value: #( 'tick0tick1tick2' nil ).
 
 "a terminal in the callback: refused, and its unwinding aborts the call"
 tag := 'lazy-callback-' , Time microsecondClockValue printString , '-'.
