@@ -41,11 +41,28 @@ Class {
 
 { #category : 'private' }
 LazySequence class >> isErrorSelector: anObject [
-	"Whether anObject is an Error class, or an ExceptionSet (with exclusions or not) of Error classes and such sets: what skipFailed: accepts. A Warning or a Notification is no failure of a source (the sources catch Errors only), so skipFailed: refuses it at once rather than let it pass unskipped"
+	"Whether anObject is an Error class, or an ExceptionSet (with exclusions or not) of Error classes and such sets that names one at least: what skipFailed: accepts. A Warning or a Notification is no failure of a source (the sources catch Errors only), so skipFailed: refuses it at once rather than let it pass unskipped; and an empty ExceptionSet, which would skip nothing"
 
-	anObject isBehavior ifTrue: [ ^ anObject includesBehavior: Error ].
-	(anObject isKindOf: ExceptionSet) ifFalse: [ ^ false ].
-	^ (anObject instVarNamed: #exceptions) allSatisfy: [ :each | self isErrorSelector: each ]
+	^ (self errorClassesIn: anObject) > 0
+]
+
+{ #category : 'private' }
+LazySequence class >> errorClassesIn: anObject [
+	"How many Error classes anObject names (an Error class, or an ExceptionSet of them and of such sets); -1 when it is or holds anything else"
+
+	| count |
+	anObject isBehavior ifTrue: [
+		^ (anObject includesBehavior: Error)
+			  ifTrue: [ 1 ]
+			  ifFalse: [ -1 ] ].
+	(anObject isKindOf: ExceptionSet) ifFalse: [ ^ -1 ].
+	count := 0.
+	(anObject instVarNamed: #exceptions) do: [ :each |
+		| classes |
+		classes := self errorClassesIn: each.
+		classes < 0 ifTrue: [ ^ -1 ].
+		count := count + classes ].
+	^ count
 ]
 
 { #category : 'sources' }

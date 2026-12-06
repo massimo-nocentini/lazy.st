@@ -334,14 +334,14 @@ LazyBatchTest >> testSkipContinues [
 
 { #category : 'tests' }
 LazyBatchTest >> testSkipFailedTakesErrorsOnly [
-	"skipFailed: takes an Error class or an ExceptionSet of them (with exclusions or not): a Warning or another Exception that is no Error could never be skipped (the sources catch Errors), so it is refused when the sequence is made"
+	"skipFailed: takes an Error class or an ExceptionSet of them (with exclusions or not): a Warning or another Exception that is no Error could never be skipped (the sources catch Errors), so it is refused when the sequence is made; so is an ExceptionSet that names no class, which skips nothing"
 
 	| seq |
 	seq := (1 to: 3) lazy.
-	{ Warning. Notification. Exception. ZeroDivide , Warning. Error , (Warning , ZeroDivide). 'Error'. nil. Object } do: [ :each |
+	{ Warning. Notification. Exception. ZeroDivide , Warning. Error , (Warning , ZeroDivide). 'Error'. nil. Object. ExceptionSet new. ExceptionSet new , ExceptionSet new } do: [ :each |
 		self should: [ seq skipFailed: each ] raise: LazyError.
 		self should: [ seq skipFailed: each do: [ :e | ] ] raise: LazyError ].
-	{ Error. LazyFakeFailure. ZeroDivide , LazyFakeFailure. Error - ZeroDivide. ZeroDivide , (LazyFakeFailure , Error) } do: [ :each |
+	{ Error. LazyFakeFailure. ZeroDivide , LazyFakeFailure. Error - ZeroDivide. ZeroDivide , (LazyFakeFailure , Error). ZeroDivide , ExceptionSet new } do: [ :each |
 		self assert: (seq skipFailed: each) asArray equals: #( 1 2 3 ) ]
 ]
 
