@@ -94,20 +94,32 @@
 # only on such a ByteArray before it, in the image without lazy.st as in the
 # one with it.  A cell's best sample then comes from several states of the
 # heap, as many for an image with lazy.st as for one without.  A cell of
-# a million elements runs its samples once more, thrown away, then a full
-# garbage collection, so that it measures old space that was used already,
-# whatever ran before it: first: over an OrderedCollection of a million
-# elements took 3.0 ns per element when it ran alone (a rerun of a marked
-# cell) and 1.2 after other cells, so a rerun could never clear such a mark.
+# a million elements runs one sample first, thrown away, and a full garbage
+# collection before every sample, so that it measures old space that was
+# used already, whatever ran before it, and every sample alike (the padding
+# of the sample before it is freed): first: over an OrderedCollection of a
+# million elements took 3.0 ns per element when it ran alone (a rerun of a
+# marked cell) and 1.2 after other cells, so a rerun could never clear such
+# a mark.
 #
 # scripts/eager-regression.st times the eager operations on every image,
-# EAGER_ROUNDS times (2 by default; 0 builds the images and stops), in a
-# rotating order, pinned with taskset to the core EAGER_CORE (45 by default:
-# pick an idle one whose hyperthread sibling is idle too; EAGER_CORE= runs
-# unpinned).  The time of a cell in an image is its best over every sample
-# of every round (a cell whose first sample takes more than EAGER_SLOW
-# seconds takes one sample a round: see eager-regression.st).  It prints the
-# table
+# EAGER_ROUNDS times (2 by default; 0 builds the images and stops), pinned
+# with taskset to the core EAGER_CORE (45 by default: pick an idle one whose
+# hyperthread sibling is idle too; EAGER_CORE= runs unpinned).  The order of
+# the images: round n starts 2 (n - 1) images further (a whole layout pair
+# at a time) and is reversed when n is even, so that in every layout
+# before-M runs just before after-M in one round and just after it in the
+# next (with a rotation of 3 images, layouts 0 and 10 always ran before-M
+# first).  The rounds of the rerun go on with the same numbering.  The time
+# of a cell in an image is its best over every sample of every round.  A
+# cell takes one sample a round (a full garbage collection, then the
+# sample) when the first run (round 1's first image, before-M) found its
+# first sample above EAGER_SLOW seconds: every later run of every image
+# samples that cell, and only it, that way, so that both sides of a pair
+# sample a cell alike (deciding by each image's own time measured a cell
+# within a few % of the threshold by a single sample in one image and by
+# the best of 5 in another: -9 % to +20 %; see eager-regression.st).  It
+# prints the table
 #
 #   operation class size best-bef worst-bef best-aft worst-aft aft/bef paired pairs
 #
@@ -115,41 +127,56 @@
 # all the samples, paired the median over the rounds and layouts of
 # after-M / before-M in one round (the best sample of each image in that
 # round), and pairs the number of layouts M whose median of after-M /
-# before-M over the rounds is above half the limit (1.01), with a '<' (a
-# marked cell) when paired is above EAGER_LIMIT (1.02) and pairs counts every
-# layout.  A slowdown of one operation shows in each pair of images that
-# differ only by what was loaded, in every round, while the luck of a layout
-# moves one pair, not all of them the same way (on the samples of two runs of
-# 150 cells, Pharo 15 batteries on Cog, a pair threshold of 1.00 marked 5
-# cells of each, 1.01 one), and the luck of a round moves the images of one
-# round: in one round of six, allSatisfy: over an OrderedCollection of 10 took
-# 17.5-18.1 ns per element in every before-M and 20.3-20.4 in every after-M,
-# 19.2-21.2 in both in the other five, so the best samples alone (as this
-# script compared them) marked it at 1.10.  Comparing the best after with the
+# before-M over the rounds is above half the limit (1.01).  A slowdown of
+# one operation shows in each pair of images that differ only by what was
+# loaded, in every round, while the luck of a layout moves one pair, not all
+# of them the same way (on the samples of two runs of 150 cells, Pharo 15
+# batteries on Cog, a pair threshold of 1.00 marked 5 cells of each, 1.01
+# one), and the luck of a round moves the images of one round: in one round
+# of six, allSatisfy: over an OrderedCollection of 10 took 17.5-18.1 ns per
+# element in every before-M and 20.3-20.4 in every after-M, 19.2-21.2 in
+# both in the other five, so the best samples alone (as this script
+# compared them) marked it at 1.10.  Comparing the best after with the
 # slowest before instead (as it did earlier) let a slowdown smaller than the
-# spread of the before layouts (5-30 % on some cells) pass unmarked.  Samples
-# carry their image and round (before-0@1, after-10@c2); a file of samples
-# without rounds counts as one round.  Then, for each M, the geometric mean
-# of best after-M / best before-M over the cells, the EAGER_CELLS value of the
-# marked cells, and
+# spread of the before layouts (5-30 % on some cells) pass unmarked.
+# Samples carry their image and round (before-0@1, after-10@c2); a file of
+# samples without rounds counts as one round.  Then, for each M, the
+# geometric mean of best after-M / best before-M over the cells, the
+# EAGER_CELLS value of the marked cells, and
 #
 #   eager: <n> cells, <m> marked, worst <aft/bef> (<cell>), geomean after/before <g>: PASS|FAIL
 #
 # where g is the geometric mean over every cell of best-after / best-before.
 #
-# A marked cell is confirmed before it counts: one session on this host (an
-# x86_64 server with other users) cannot show 2 % on a single cell (the same
-# image measured in two sessions an hour apart moved by 2 % in geometric mean
-# and by -22 % to +28 % on single cells).  So, when the rounds above mark
-# cells, the script reruns those cells only, EAGER_CONFIRM rounds more (4 by
-# default) on every image, in the same rotating order and each round in a
-# new place, into confirm.txt, and prints the report again over all the
-# samples (cells.txt and confirm.txt: a cell's time is still its best
-# sample, before as after).  The final line decides, and the status is 1 on
-# FAIL: FAIL when a cell is still marked after its rerun (a regression of one
-# eager operation, however small its weight in g) or when g is above
-# EAGER_LIMIT; PASS otherwise.  EAGER_CONFIRM=0 skips the rerun: the marks of
-# the first rounds then decide.
+# Marks.  Every cell whose paired median is above EAGER_LIMIT (1.02) after
+# the first rounds is a candidate ('?' or '<' in that table), whatever its
+# pairs, and is rerun; a cell is marked ('<') when its paired median is above
+# EAGER_LIMIT and at least half of the layouts (rounded up: 2 of 3) are above
+# half the limit.  (This script wanted every layout above it, and so let a
+# cell 4 % slower in two layouts of three pass, as with:collect: over an
+# Array of 1000 at 1.176 did, unmarked and not rerun.)  One session on this
+# host (an x86_64 server with other users) cannot show 2 % on a single cell
+# (the same image measured in two sessions an hour apart moved by 2 % in
+# geometric mean and by -22 % to +28 % on single cells), so the candidates
+# are rerun, EAGER_CONFIRM rounds more (4 by default) on every image, in the
+# same order of images and each round in a new place, into confirm.txt,
+# together with decoys: 2 cells for each candidate (at least 6) drawn at
+# random among the others (not those that take one sample), so that a
+# candidate never runs alone or among candidates only (a rerun of the marked
+# cells alone put every after-M of with:collect: over a ByteString of a
+# million elements at 15.9-18.4 ns and every before-M at 14.1-14.7, which the
+# full rounds had equal).  The rerun's samples alone judge the candidates
+# (the decoys are not judged): a candidate is marked when it is marked in
+# them.  The final line decides, and the status is 1 on FAIL: FAIL when a
+# cell is marked (a regression of one eager operation, however small its
+# weight in g) or when g is above EAGER_LIMIT; PASS otherwise.
+# EAGER_CONFIRM=0 skips the rerun: the marks of the first rounds then decide.
+#
+# What it covers: Pharo's own eager operations with lazy.st loaded (and
+# whatever EAGER_AFTER_ST loads after it), not the producers' eager APIs
+# (SQLite execute:/rowsOf:/cursors, SimdCSV's reader, PCRE2's searches,
+# WebFetch's streams): a change to a producer is measured by its own A/B of
+# those APIs before and after, in the message of the commit that makes it.
 #
 # Some cells only.  EAGER_CELLS (alternatives separated by |, each matched,
 # from the start of a word, against '<operation> <class> <size> ') measures
@@ -179,8 +206,10 @@
 # Time: about 4.5 min per image and round on a 2026 x86_64 core, most of it
 # in the five cells of a Set and a Dictionary of a million elements that take
 # 30-70 s each in Pharo's own select:/reject:/collect: (EAGER_EXCLUDE leaves
-# cells out; a marked cell among them costs EAGER_CONFIRM x 6 such samples
-# more), plus a copy of the image before each run.  HOME is the VM's
+# cells out; a candidate among them costs EAGER_CONFIRM x 6 such samples
+# more), plus a full garbage collection (about 0.1 s) before each of the 6
+# samples of the other cells of a million elements, plus a copy of the image
+# before each run.  HOME is the VM's
 # business: set it to a scratch directory.  Linux (taskset).
 
 if test $# -ne 2; then
@@ -223,59 +252,86 @@ pharo() { # place args...: run Eager.image of the directory place
 images=
 for m in $layouts; do images="$images before-$m after-$m"; done
 
-report() { # final files...: the table and the verdict of the cells of files; the marked cells go to $WORK/marked
+report() { # final files...: the table and the verdict of the cells of files; the candidates of the first rounds go to $WORK/candidates, the final marks to $WORK/marked
 final=$1; shift
-awk -v limit="$limit" -v pairLimit="$(echo "$limit" | awk '{ print 1 + ($1 - 1) / 2 }')" -v layouts="$layouts" -v final="$final" -v marked="$WORK/marked" -v chosen="${chosen:+1}" '
+# with a rerun, its samples alone judge the candidates of the first rounds
+rerun=
+if test "$final" = 1 && test -f "$confirmed"; then rerun=$confirmed; fi
+awk -v limit="$limit" -v pairLimit="$(echo "$limit" | awk '{ print 1 + ($1 - 1) / 2 }')" -v layouts="$layouts" -v final="$final" \
+    -v marked="$WORK/marked" -v candidatesFile="$WORK/candidates" -v rerun="$rerun" -v chosen="${chosen:+1}" '
     # median of the values v[1..m] (sorted in place)
     function median(v, m,    i, j, x) {
       for (i = 2; i <= m; i++) { x = v[i]; for (j = i - 1; j >= 1 && v[j] > x; j--) v[j + 1] = v[j]; v[j + 1] = x }
       return m % 2 ? v[(m + 1) / 2] : (v[m / 2] + v[m / 2 + 1]) / 2 }
+    # the paired ratios of cell k over the samples of set s (A: all, C: the rerun): P their median, SLOWER the layouts whose median is above pairLimit, NA their number
+    function paired(s, k,    j, q, nr, nm, b, a, x, R, M, A) {
+      SLOWER = 0; NA = 0
+      nr = split(substr(rounds[s SUBSEP k], 2), R, SUBSEP)
+      for (j = 1; j <= nl; j++) {
+        nm = 0
+        for (q = 1; q <= nr; q++) {
+          b = s SUBSEP "before-" L[j] SUBSEP k SUBSEP R[q]; a = s SUBSEP "after-" L[j] SUBSEP k SUBSEP R[q]
+          if ((b in rbest) && (a in rbest)) { x = rbest[a] / rbest[b]; M[++nm] = x; A[++NA] = x } }
+        if (nm > 0 && median(M, nm) > pairLimit) SLOWER++ }
+      P = NA > 0 ? median(A, NA) : 0 }
+    BEGIN {
+      if (rerun != "" && (getline line < candidatesFile) > 0) { nc = split(line, CL, "|"); for (i = 1; i <= nc; i++) if (CL[i] != "") cand[CL[i]] = 1 } }
     # a sample: <image>[@<round>] <operation> <class> <size> <ns>; no round: one round for the whole file
     { split($1, id, "@"); img = id[1]; rnd = (2 in id) ? id[2] : FILENAME
       key = $2 " " $3 " " $4; t = $5 + 0
       if (!(key in seen)) { seen[key] = 1; order[++n] = key }
       k = img SUBSEP key; if (!(k in best) || t < best[k]) best[k] = t
-      kr = k SUBSEP rnd; if (!(kr in rbest) || t < rbest[kr]) rbest[kr] = t
-      if (!((key SUBSEP rnd) in rseen)) { rseen[key SUBSEP rnd] = 1; rounds[key] = rounds[key] SUBSEP rnd } }
+      nsets = (FILENAME == rerun) ? 2 : 1; S[1] = "A"; S[2] = "C"
+      for (z = 1; z <= nsets; z++) {
+        kr = S[z] SUBSEP k SUBSEP rnd; if (!(kr in rbest) || t < rbest[kr]) rbest[kr] = t
+        if (!((S[z] SUBSEP key SUBSEP rnd) in rseen)) { rseen[S[z] SUBSEP key SUBSEP rnd] = 1; rounds[S[z] SUBSEP key] = rounds[S[z] SUBSEP key] SUBSEP rnd } } }
     END {
       if (n == 0) { printf "" > marked; print "eager: no cell measured: FAIL"; exit 1 }
       nl = split(layouts, L, " ")
+      # a cell is marked when its paired median is above limit and at least half of the layouts (rounded up) are above pairLimit
+      need = int((nl + 1) / 2)
       printf "%-15s %-17s %7s %9s %9s %9s %9s %7s %7s %5s\n", "operation", "class", "size", "best-bef", "worst-bef", "best-aft", "worst-aft", "aft/bef", "paired", "pairs"
-      worst = 0; above = 0; g = 0; rerun = ""
+      worst = 0; above = 0; g = 0; candidates = ""; marks = ""
       for (i = 1; i <= n; i++) {
         k = order[i]; split(k, f, " ")
-        bb = 1e30; wb = 0; ba = 1e30; wa = 0; slower = 0; na = 0
-        nr = split(substr(rounds[k], 2), R, SUBSEP)
+        bb = 1e30; wb = 0; ba = 1e30; wa = 0
         for (j = 1; j <= nl; j++) {
           v = best["before-" L[j] SUBSEP k]; if (v < bb) bb = v; if (v > wb) wb = v
           w = best["after-" L[j] SUBSEP k]; if (w < ba) ba = w; if (w > wa) wa = w
-          pg[j] += log(w / v)
-          # the rounds where both images of the layout ran this cell: after / before in each
-          nm = 0
-          for (q = 1; q <= nr; q++) {
-            b = "before-" L[j] SUBSEP k SUBSEP R[q]; a = "after-" L[j] SUBSEP k SUBSEP R[q]
-            if ((b in rbest) && (a in rbest)) { x = rbest[a] / rbest[b]; M[++nm] = x; A[++na] = x } }
-          if (nm > 0 && median(M, nm) > pairLimit) slower++ }
+          pg[j] += log(w / v) }
         r = ba / bb; g += log(r)
-        p = na > 0 ? median(A, na) : r
+        paired("A", k); p = NA > 0 ? P : r; slower = SLOWER
         flag = ""
-        if (p > limit && slower == nl) { above++; flag = " <"; rerun = rerun (rerun == "" ? "" : "|") k " " }
+        # a candidate of the first rounds: paired above limit, whatever the layouts (it is rerun)
+        if (p > limit) candidates = candidates (candidates == "" ? "" : "|") k " "
+        if (rerun != "") {
+          # judged on the rerun samples alone
+          if ((k " ") in cand) { paired("C", k); flag = sprintf(" rerun %.3f %d/%d", P, SLOWER, nl); if (P > limit && SLOWER >= need) { above++; flag = flag " <"; marks = marks (marks == "" ? "" : "|") k " " } } }
+        else if (p > limit) {
+          flag = " ?"
+          if (slower >= need) { above++; flag = " <"; marks = marks (marks == "" ? "" : "|") k " " } }
         if (r > worst) { worst = r; worstKey = k }
         printf "%-15s %-17s %7s %9.3f %9.3f %9.3f %9.3f %7.3f %7.3f %3d/%d%s\n", f[1], f[2], f[3], bb, wb, ba, wa, r, p, slower, nl, flag
       }
       for (j = 1; j <= nl; j++) printf "layout %s: geomean after/before %.4f\n", L[j], exp(pg[j] / n)
-      printf "%s", rerun > marked
-      if (rerun != "") printf "marked: EAGER_CELLS=\x27%s\x27\n", rerun
+      if (!final) { printf "%s", candidates > candidatesFile }
+      printf "%s", marks > marked
+      if (marks != "") printf "marked: EAGER_CELLS=\x27%s\x27\n", marks
       # cells that EAGER_CELLS chose are no sample of the operations: their geomean is not judged
       what = chosen ? "chosen cells" : "cells"
       judged = chosen ? " (not judged)" : ""
-      if (!final) { printf "eager (first rounds): %d %s, %d marked, worst %.3f (%s), geomean after/before %.4f%s\n", n, what, above, worst, worstKey, exp(g / n), judged; exit 0 }
+      if (!final) { printf "eager (first rounds): %d %s, %d to rerun, %d marked, worst %.3f (%s), geomean after/before %.4f%s\n", n, what, split(candidates, CC, "|"), above, worst, worstKey, exp(g / n), judged; exit 0 }
       fail = above > 0 || (!chosen && exp(g / n) > limit)
       printf "eager: %d %s, %d marked, worst %.3f (%s), geomean after/before %.4f%s: %s\n", n, what, above, worst, worstKey, exp(g / n), judged, (fail ? "FAIL" : "PASS")
       exit fail }' "$@"
 }
-final_report() { # over the samples and, when there are any, the confirmed ones
-    if test -f "$confirmed"; then report 1 "$samples" "$confirmed"; else report 1 "$samples"; fi
+final_report() { # over the samples and, when there are any, the rerun ones (judged on their own: the candidates are those of the first rounds' samples)
+    if test -f "$confirmed"; then
+	report 0 "$samples" >/dev/null
+	report 1 "$samples" "$confirmed"
+    else
+	report 1 "$samples"
+    fi
 }
 if test -n "${EAGER_REPORT:-}"; then
     final_report
@@ -384,17 +440,22 @@ if test "$rounds" -eq 0; then
     exit 0
 fi
 
-measure() { # rounds file tag: time the cells (EAGER_CELLS) on every image, appending to file
+measure() { # rounds file tag first: time the cells (EAGER_CELLS) on every image, appending to file; the rounds are numbered from first
     round=1
     while test $round -le "$1"; do
-	# (a rotating order: round r starts 3 (r - 1) images further; a new place each round)
-	order=$(echo $images | awk -v r=$round '{ for (i = 0; i < NF; i++) printf "%s ", $(((i + (r - 1) * 3) % NF) + 1) }')
+	# (the order of the images: round n (counted over the first rounds and the rerun) starts 2 (n - 1)
+	# images further, a whole layout pair at a time, and is reversed when n is even, so that in every
+	# layout before-M runs just before after-M in one round and just after it in the next: with a
+	# rotation of 3 images, layouts 0 and 10 always ran before-M first; a new place each round)
+	n=$(($4 + round - 1))
+	order=$(echo $images | awk -v r=$n '{ for (i = 0; i < NF; i++) o[i] = $(((i + (r - 1) * 2) % NF) + 1)
+	    for (i = 0; i < NF; i++) printf "%s ", (r % 2 ? o[i] : o[NF - 1 - i]) }')
 	place=$(newplace)
 	# (the order of the cells: a new random one each round, the same for every image of the round)
 	EAGER_SEED=0
 	if test "$shuffle" != 0; then EAGER_SEED=$(( $(od -An -N3 -tu4 /dev/urandom | tr -d ' \n') + 1 )); fi
 	export EAGER_SEED
-	echo "round $3$round: $(basename "$place"), cell order $EAGER_SEED"
+	echo "round $3$round: $(basename "$place"), cell order $EAGER_SEED, images $order"
 	for dir in $order; do
 	    out=$WORK/$dir-$3$round.out
 	    stage "$dir" "$place"
@@ -404,23 +465,51 @@ measure() { # rounds file tag: time the cells (EAGER_CELLS) on every image, appe
 		exit 1
 	    fi
 	    tr '\r' '\n' <"$out" | sed -n "s/^cell /$dir@$3$round /p" >>"$2"
+	    # (the cells that take one sample, decided once from the first image run, a before image:
+	    # every later run of every image samples each cell the same way)
+	    if test "$EAGER_SLOW_FIXED" != 1; then
+		EAGER_SLOW_CELLS=$(tr '\r' '\n' <"$out" | awk '$1 == "cell" && $6 == "slow" { printf "%s%s %s %s ", (n++ ? "|" : ""), $2, $3, $4 }')
+		EAGER_SLOW_FIXED=1
+		export EAGER_SLOW_CELLS EAGER_SLOW_FIXED
+		echo "one sample (from $dir): ${EAGER_SLOW_CELLS:-none}"
+	    fi
 	done
 	rm -rf "$place"
 	round=$((round + 1))
     done
 }
 
+# decoys count: some cells that were not candidates, drawn at random (not the cells that took one
+# sample), rerun with the candidates so that a candidate never runs alone or with candidates only
+# (a rerun of the marked cells alone put every after-M of with:collect: over a ByteString of a
+# million elements at 15.9-18.4 ns and every before-M at 14.1-14.7, which the full rounds had equal)
+decoys() {
+    awk -v want="$1" -v seed="$(od -An -N3 -tu4 /dev/urandom | tr -d ' \n')" -v candidates="$(cat "$WORK/candidates")" '
+	BEGIN { nc = split(candidates, C, "|"); for (i = 1; i <= nc; i++) if (C[i] != "") cand[C[i]] = 1; srand(seed) }
+	{ k = $2 " " $3 " " $4 " "; if ($6 == "slow") slow[k] = 1; if (!(k in seen)) { seen[k] = 1; order[++n] = k } }
+	END { for (i = 1; i <= n; i++) if (!(order[i] in cand) && !(order[i] in slow)) pool[++m] = order[i]
+	      for (i = m; i > 1; i--) { j = int(rand() * i) + 1; x = pool[i]; pool[i] = pool[j]; pool[j] = x }
+	      for (i = 1; i <= m && i <= want; i++) printf "%s%s", (i > 1 ? "|" : ""), pool[i] }' "$samples"
+}
+
 : >"$samples"
-rm -f "$confirmed"
-measure "$rounds" "$samples" ''
+rm -f "$confirmed" "$WORK/candidates"
+EAGER_SLOW_FIXED=0
+EAGER_SLOW_CELLS=
+export EAGER_SLOW_FIXED EAGER_SLOW_CELLS
+measure "$rounds" "$samples" '' 1
 if test "$confirm" -gt 0; then
     report 0 "$samples"
-    if test -s "$WORK/marked"; then
-	echo "rerun of the marked cells: $confirm rounds"
+    if test -s "$WORK/candidates"; then
+	count=$(tr '|' '\n' <"$WORK/candidates" | grep -c .)
+	want=$((2 * count)); if test $want -lt 6; then want=6; fi
+	extra=$(decoys $want)
+	echo "rerun of the $count candidates (paired above $limit) with $(echo "$extra" | tr '|' '\n' | grep -c .) decoys: $confirm rounds"
+	echo "decoys: $extra"
 	: >"$confirmed"
-	EAGER_CELLS=$(cat "$WORK/marked")
+	EAGER_CELLS=$(cat "$WORK/candidates")${extra:+|$extra}
 	export EAGER_CELLS
-	measure "$confirm" "$confirmed" c
+	measure "$confirm" "$confirmed" c $((rounds + 1))
     fi
 fi
 final_report

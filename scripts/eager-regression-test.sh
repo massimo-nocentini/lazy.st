@@ -37,6 +37,14 @@
 #                 round favours them (best before / best after 1.111, but in
 #                 the other rounds equal): PASS, unmarked (a cell is judged
 #                 on the median of after-M / before-M over the rounds)
+#   two-layouts   one cell 4 % slower with lazy.st in two layouts of three,
+#                 0.5 % in the third, no rerun: FAIL, on the cell (a mark
+#                 needs half of the layouts, rounded up, not all of them:
+#                 the rule that wanted every layout passed it unmarked)
+#   two-layouts-cleared  the same first rounds, and a rerun where that cell
+#                 (with a decoy) is equal: PASS (the rerun judges alone)
+#   one-layout    one cell 10 % slower in one layout of three only: PASS,
+#                 not even rerun (the paired median is 1)
 #
 # Prints 'eager-regression-test: PASS' (status 0) or the failed cases
 # (status 1).  Works in a new directory of TMPDIR.
@@ -121,6 +129,23 @@ awk '$1 ~ /^before-.*@r1$/ && $2 == "op7" && $4 == 1000 { $5 = sprintf("%.4f", $
 cells "$WORK/lucky/c" 1 1 0 0 c 4
 awk '$2 == "op7" && $4 == 1000 { if ($1 ~ /^before-.*@c1$/) $5 = sprintf("%.4f", $5 * 0.9); print }' "$WORK/lucky/c" >"$WORK/lucky/confirm.txt"
 check lucky PASS '150 cells, 0 marked, worst 1.111 (op7 Array 1000)'
+
+# per-layout factors of op7 Array 1000 in the after images: <file-in> <file-out> <f0> <f1> <f10>
+layoutwise() {
+    awk -v f0="$3" -v f1="$4" -v f10="$5" '$2 == "op7" && $4 == 1000 && $1 ~ /^after-/ {
+	split($1, id, "@"); m = substr(id[1], 7); f = (m == "0" ? f0 : (m == "1" ? f1 : f10)); $5 = sprintf("%.4f", $5 * f) } { print }' "$1" >"$2"
+}
+for c in two-layouts two-layouts-cleared one-layout; do mkdir -p "$WORK/$c" || exit 1; done
+cells "$WORK/two-layouts/c" 1 1 0
+layoutwise "$WORK/two-layouts/c" "$WORK/two-layouts/cells.txt" 1.04 1.04 1.005
+check two-layouts FAIL '1 marked, worst 1.005 (op7 Array 1000)'
+cp "$WORK/two-layouts/cells.txt" "$WORK/two-layouts-cleared/cells.txt"
+cells "$WORK/two-layouts-cleared/c" 1 1 0 0 c 4
+grep -e ' op7 Array 1000 ' -e ' op3 Array 10 ' "$WORK/two-layouts-cleared/c" >"$WORK/two-layouts-cleared/confirm.txt"
+check two-layouts-cleared PASS '150 cells, 0 marked'
+cells "$WORK/one-layout/c" 1 1 0
+layoutwise "$WORK/one-layout/c" "$WORK/one-layout/cells.txt" 1.10 1 1
+check one-layout PASS '150 cells, 0 marked'
 
 rm -rf "$WORK"
 if test $failed = 0; then echo 'eager-regression-test: PASS'; else echo 'eager-regression-test: FAIL'; fi

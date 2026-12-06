@@ -195,20 +195,25 @@ not load them).
   and a ByteArray of its own size first, so that what is loaded after them lands at other
   places in each layout, and the luck of those places does not repeat in every pair), and marks a cell when, in the
   median over the rounds and the pairs of layouts, the image with lazy.st is more than 2 %
-  slower than the one without it in the same round, and in every pair of layouts the median
-  over the rounds is more than 1 % slower. Every image is
+  slower than the one without it in the same round, and in at least half of the pairs of
+  layouts (2 of 3) the median over the rounds is more than 1 % slower. Every image is
   built in one directory and runs from one directory per round, emptied and given a fresh copy
   of the image before each run, with a new random name (and length) each round: the path and what earlier
   runs left beside an image (`pharo-local`) move eager timings too; each cell runs on its own
   (all machine code thrown away before it, no other process running), since where the JIT puts
   the methods moved single cells by up to 25 % between two saves of one image. Each round runs
   the cells in a new random order (the same for every image of the round), each sample's
-  allocations start at a random offset, and a cell of a million elements first runs its samples
-  once, thrown away, then a full garbage collection: what ran before a cell, and where its
-  allocations landed, moved it by up to 25 % too (the first cell, `collect:` over an Array of 10,
-  took 13.9 or 17.3 ns per element in the same image). Marked cells are rerun
-  (`EAGER_CONFIRM` rounds, 4 by default); the check fails when a cell is still marked after its
-  rerun or when the geometric mean of all cells is more than 2 % slower. A run of some cells
+  allocations start at a random offset, and a cell of a million elements first runs a sample,
+  thrown away, and a full garbage collection before every sample: what ran before a cell, and
+  where its allocations landed, moved it by up to 25 % too (the first cell, `collect:` over an
+  Array of 10, took 13.9 or 17.3 ns per element in the same image). The images run in an order
+  that alternates, round after round, which image of a layout pair runs first; a cell that takes
+  one sample (above 5 s) does so in every image, as the first image run decided. Every cell more
+  than 2 % slower in its paired median is rerun (`EAGER_CONFIRM` rounds, 4 by default) with
+  decoys, cells drawn at random, so that it never runs alone, and the rerun's samples alone judge
+  it; the check fails when a cell is marked after its rerun or when the geometric mean of all
+  cells is more than 2 % slower. It covers Pharo's eager operations, not the producers' eager
+  APIs, which each producer commit measures by its own A/B. A run of some cells
   only (`EAGER_CELLS`) decides on its marked cells, not on their geometric mean, and keeps the
   whole run's samples; `EAGER_AFTER_ST` adds a Smalltalk file to the images with lazy.st (a
   producer change measured with it). `scripts/eager-regression-test.sh` checks those verdicts
@@ -303,6 +308,12 @@ not load them).
   GC, with no full GC during the run (SPEC 2.6: O(batch), not O(N)); the retained space is a
   separate leak check (at most 64 KiB). A pipeline that kept every row until its end passed the
   T4 of retained space (agy u3 A1).
+- 2026-12-06: the eager regression check reruns every cell more than 2 % slower in its paired
+  median (not only those slower in every layout), with decoy cells so that no cell is rerun alone,
+  judges the rerun's samples alone, and marks a cell slower in half of the layouts (2 of 3); the
+  images alternate which of a layout pair runs first; a cell that takes one sample (above 5 s)
+  does so in every image, after a full garbage collection, as the first run decided; every sample
+  of a million elements comes after a full garbage collection (agy u3 A5, N4; u7 A10).
 
 ## License
 
