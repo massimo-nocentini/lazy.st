@@ -118,10 +118,12 @@ random := seed = 0 ifTrue: [ Random seed: 1 ] ifFalse: [ Random seed: seed ].
 seed = 0 ifFalse: [
 	cells size to: 2 by: -1 do: [ :i | cells swap: i with: (random next * i) floor + 1 ] ].
 "measure: the best time of a cell in microseconds (nil when the collection lacks the operation) and its number of samples"
-measure := [ :cell :count | | collection reps block best large sample |
+measure := [ :cell :count | | collection reps block best large sample isSlow |
 	collection := cell second value value: cell first.
 	reps := 1000000 // cell first max: 1.
 	large := cell first >= 1000000.
+	"whether the cell takes one sample, decided before the machine code is thrown away: matches run after it compiled substrings:, anySatisfy: and includesSubstring: first, before the cell's own methods, and made the 1e6 cells of every image run but the first 13-17 % slower (agy w5 A3)"
+	isSlow := slowFixed and: [ slowCells notEmpty and: [ matches value: cell fourth value: slowCells ] ].
 	(collection respondsTo: cell third key) ifTrue: [
 		block := cell third value.
 		isolate ifTrue: [ Smalltalk vm voidCogVMState ].
@@ -137,7 +139,7 @@ measure := [ :cell :count | | collection reps block best large sample |
 			elapsed := Time microsecondClockValue - started.
 			pad := nil.
 			elapsed ].
-		(slowFixed and: [ slowCells notEmpty and: [ matches value: cell fourth value: slowCells ] ])
+		isSlow
 			ifTrue: [
 				"a cell that takes one sample in every image: the sample alone, no warm-up (a 30-70 s cell), as the first image took it (its own scavenge or, for a million elements, full garbage collection before it: a second one here made the later images differ from the first)"
 				best := sample value.
