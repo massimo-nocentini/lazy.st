@@ -383,3 +383,43 @@ LazyCloseTest >> testZip [
 	self should: [ (mine zip: theirs) do: [ :pair | LazyTestError signal ] ] raise: LazyTestError.
 	self assertReleasedOnce: mine; assertReleasedOnce: theirs
 ]
+
+{ #category : 'tests' }
+LazyCloseTest >> testZipExplicitCloseSignals [
+	"LazyCursor>>close before either sequence of a zip: ended signals the errors of both closes, as it does for any source: the receiver's first; when the receiver's close fails, the other is still closed (quietly)"
+
+	| source other cursor seen |
+	other := self source closeError: LazyTestCloseError.
+	cursor := (#( 7 8 9 ) lazy zip: other) cursor.
+	self assert: cursor next equals: #( 7 1 ).
+	self should: [ cursor close ] raise: LazyTestCloseError.
+	self assertReleasedOnce: other.
+	source := self source closeError: LazyTestCloseError.
+	cursor := (source zip: #( 7 8 9 )) cursor.
+	self assert: cursor next equals: #( 1 7 ).
+	self should: [ cursor close ] raise: LazyTestCloseError.
+	self assertReleasedOnce: source.
+	"before the first element: the other is not open yet"
+	other := self source closeError: LazyTestCloseError.
+	cursor := (#( 7 8 9 ) lazy zip: other) cursor.
+	cursor close.
+	self assert: other opens equals: 0.
+	"both fail: the receiver's error, and the other is closed"
+	source := self source closeError: LazyTestCloseError.
+	other := self source closeError: ZeroDivide.
+	cursor := (source zip: other) cursor.
+	cursor next.
+	seen := OrderedCollection new.
+	[ cursor close ]
+		on: Error
+		do: [ :error |
+			seen add: error class.
+			error return: nil ].
+	self assert: seen asArray equals: { LazyTestCloseError }.
+	self assertReleasedOnce: source.
+	self assertReleasedOnce: other.
+	"an early stop (take:) still ignores the error of the other's close"
+	other := self source closeError: LazyTestCloseError.
+	self assert: ((#( 7 8 9 ) lazy zip: other) take: 1) cursor upToEnd equals: #( #( 7 1 ) ).
+	self assertReleasedOnce: other
+]
