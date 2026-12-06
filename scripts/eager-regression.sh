@@ -516,7 +516,7 @@ if test "$confirm" -gt 0; then
 	count=$(tr '|' '\n' <"$WORK/candidates" | grep -c .)
 	want=$((2 * count)); if test $want -lt 6; then want=6; fi
 	extra=$(decoys $want)
-	echo "rerun of the $count candidates (paired above $limit) with $(echo "$extra" | tr '|' '\n' | grep -c .) decoys: $confirm rounds"
+	echo "rerun of the $count candidates (paired above $(echo "$limit" | awk '{ print 1 + ($1 - 1) / 2 }')) with $(echo "$extra" | tr '|' '\n' | grep -c .) decoys: $confirm rounds"
 	echo "decoys: $extra"
 	: >"$confirmed"
 	EAGER_CELLS=$(cat "$WORK/candidates")${extra:+|$extra}
