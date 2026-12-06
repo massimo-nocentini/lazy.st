@@ -177,7 +177,7 @@ not load them).
   core (`LAZY_CORE`, 41 by default): the gate G-L of the design. Over a file database of a million
   rows and the same rows as 25.4 MB of CSV: full scans through `select:`/`inject:into:` (lazy, by
   push and by pull, against the producer's own `do:` and against eager `rowsOf:`/`upToEnd` then
-  `select:`), early stops (`take: 1000`), the old space retained at 1e5 and 1e6 rows, and the failure
+  `select:`), early stops (`take: 1000`), the old space used during a run and retained after it at 1e5 and 1e6 rows, and the failure
   after 999 rows at 1, 7, 256 and 4096 rows per batch; then the verdict of T1-T5 (`LAZY GATE:`).
 - `scripts/pcre2-bench.sh <vm-dir> <image>`: loads `Core`, `PCRE2` and `PCRE2Benchmarks` into a
   copy of an image that has pcre2.st, and runs `LazyPCRE2Benchmark` pinned to one core
@@ -299,6 +299,10 @@ not load them).
   A4); tests of two processes, of a closed statement and of cursors closed after a restart (A12).
 - 2026-12-06: after `close`, `lazyLines`'s `nextBatch` answers nil, also after a line beyond the
   limit (it signalled `LazyWebFetchLineTooLong`), and the buffer of a long line is dropped (agy u3 A8).
+- 2026-12-06: gate T4 judges the growth of the used old space during a lazy pipeline, before any
+  GC, with no full GC during the run (SPEC 2.6: O(batch), not O(N)); the retained space is a
+  separate leak check (at most 64 KiB). A pipeline that kept every row until its end passed the
+  T4 of retained space (agy u3 A1).
 
 ## License
 

@@ -17,11 +17,11 @@ then `GL-MEM` and `GL-T5` lines, and the gate (thresholds of the design, per VM:
 	GATE T1 <P1|P3> lazy/hand <ratio> (<= 1.10): PASS|FAIL
 	GATE T2 <P1|P3> eager/lazy <ratio> (>= 1.5 on Cog, 1.15 else): PASS|FAIL
 	GATE T3 P2 <ms> ms (<= 0.5 ms on Cog, 2 ms else): PASS|FAIL
-	GATE T4 <P1|P3> retained <bytes> at <n>, <bytes> at <n/10> (<= 1.2x, or 64 KiB more): PASS|FAIL
+	GATE T4 <P1|P3> used +<bytes> at <n>, +<bytes> at <n/10> (<= 1.2x, or 64 KiB more), <g> full GCs, retained <bytes> (<= 64 KiB): PASS|FAIL
 	GATE T5 ...: PASS|FAIL
 	LAZY GATE: <VM> rows=<n>: PASS|FAIL
 
-T4 compares the old space that the lazy pipelines retain (used after a full GC that follows the run, against before it): at a million rows at most 1.2 times the one at a tenth of the rows, or 64 KiB more (0.07 bytes a row), so that a pipeline that keeps a few bytes per row fails. The heap growth (whole segments: free old space absorbs megabytes without one) and the used old space right after the run (garbage included) are printed, not judged. The gate is judged at a million rows only; `parts` runs a subset (sqlite, csv, memory, correctness).
+T4 judges the growth of the used old space during a lazy pipeline (SPEC 2.6: memory O(batch), not O(N)), read right after the run, before any GC: at a million rows at most 1.2 times the one at a tenth of the rows (a negative one counts as 0), or 64 KiB more (0.07 bytes a row), with no full GC during the run (a full GC would hide what the run made); and, apart, the old space that the run retains (used after a full GC that follows it, against before it) is at most 64 KiB, a leak check. A pipeline that keeps a few bytes per row, also only until its end, fails; the eager pipelines, which hold every row, are printed, not judged. The heap growth (whole segments: free old space absorbs megabytes without one) is printed, not judged. The gate is judged at a million rows only; `parts` runs a subset (sqlite, csv, memory, correctness).
 
 	LazyProducerBenchmark new dataDirectory: FileLocator imageDirectory asFileReference; runOn: Transcript
 "
@@ -180,9 +180,10 @@ LazyProducerBenchmark >> gateOn: aStream [
 		(large notNil and: [ small notNil ]) ifTrue: [
 			line
 				value: 'T4 ' , (case copyFrom: 1 to: 2)
-				value: 'retained ' , large third printString , ' at ' , rows printString , ', ' , small third printString , ' at '
-					, (rows // 10) printString , ' (<= 1.2x, or 64 KiB more)'
-				value: large third <= (small third * 1.2 max: small third + 65536) ] ].
+				value: 'used +' , large second printString , ' at ' , rows printString , ', +' , small second printString , ' at '
+					, (rows // 10) printString , ' (<= 1.2x, or 64 KiB more), ' , large fourth printString , ' full GCs, retained '
+					, large third printString , ' (<= 64 KiB)'
+				value: (self t4Large: large small: small) ] ].
 	correctness ifNotNil: [ :list | line value: 'T5' value: list size printString , ' checks' value: (list allSatisfy: [ :each | each ]) ].
 	aStream
 		nextPutAll: 'LAZY GATE: ';
@@ -198,6 +199,15 @@ LazyProducerBenchmark >> gateOn: aStream [
 		cr;
 		flush.
 	^ failed isEmpty
+]
+
+{ #category : 'data' }
+LazyProducerBenchmark >> t4Large: large small: small [
+	"T4 on two answers of memoryOf: (at rows and at a tenth of them): the used old space grows during the run by at most 1.2 times, or 64 KiB more than, at a tenth of the rows (a negative growth counts as 0), with no full GC during the run; and the run retains at most 64 KiB"
+
+	| base |
+	base := small second max: 0.
+	^ large second <= (base * 1.2 max: base + 65536) and: [ large fourth = 0 and: [ large third <= 65536 ] ]
 ]
 
 { #category : 'initialization' }
@@ -268,7 +278,7 @@ LazyProducerBenchmark >> memoryOn: aStream [
 
 { #category : 'running' }
 LazyProducerBenchmark >> memoryOf: aBlock [
-	"{ growth of the heap. growth of the used old space. used old space retained. full GCs } while aBlock runs, after a warm-up run and a full GC. The heap and the used old space are read right after the run, garbage included; the retained space is the used old space after a full GC that follows the run, against the one before it: what the run left reachable (T4 judges it)"
+	"{ growth of the heap. growth of the used old space. used old space retained. full GCs } while aBlock runs, after a warm-up run and a full GC. The heap and the used old space are read right after the run, garbage included (T4 judges the used old space, with no full GC during the run); the retained space is the used old space after a full GC that follows the run, against the one before it: what the run left reachable (T4's leak check)"
 
 	| vm heap used fullGCs heapGrowth usedGrowth runGCs |
 	vm := Smalltalk vm.

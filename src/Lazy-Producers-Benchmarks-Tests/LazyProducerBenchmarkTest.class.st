@@ -39,20 +39,46 @@ LazyProducerBenchmarkTest >> testMemoryOfSeesWhatARunRetains [
 ]
 
 { #category : 'tests' }
-LazyProducerBenchmarkTest >> testT4JudgesRetainedSpace [
-	"T4 judges the old space that the lazy pipelines retain (memoryOf:'s third), not the growth of the heap: 70,000 bytes more at ten times the rows fail (more than 1.2 times and 64 KiB), 60,000 pass"
+LazyProducerBenchmarkTest >> testT4JudgesUsedSpaceDuringTheRun [
+	"T4 judges the growth of the used old space during the run (memoryOf:'s second): 70,000 bytes more at ten times the rows fail (more than 1.2 times and 64 KiB), 60,000 pass; a negative growth at a tenth counts as 0; a full GC during the run fails; and, apart, more than 64 KiB retained after the run fails"
 
 	| gate |
-	gate := [ :retainedLarge |
+	gate := [ :large :small |
 	        | bench memory stream |
 	        bench := LazyProducerBenchmark new.
 	        bench rows: 1000.
 	        memory := bench instVarNamed: #memory.
-	        memory at: 'P1-lazy' -> 1000 put: { 0. 0. retainedLarge. 0 }.
-	        memory at: 'P1-lazy' -> 100 put: #( 0 0 0 0 ).
+	        memory at: 'P1-lazy' -> 1000 put: large.
+	        memory at: 'P1-lazy' -> 100 put: small.
 	        stream := WriteStream on: String new.
 	        bench gateOn: stream.
-	        (stream contents lines detect: [ :line | line beginsWith: 'GATE T4 P1' ]) ].
-	self assert: (gate value: 70000) equals: 'GATE T4 P1 retained 70000 at 1000, 0 at 100 (<= 1.2x, or 64 KiB more): FAIL'.
-	self assert: (gate value: 60000) equals: 'GATE T4 P1 retained 60000 at 1000, 0 at 100 (<= 1.2x, or 64 KiB more): PASS'
+	        stream contents lines detect: [ :line | line beginsWith: 'GATE T4 P1' ] ].
+	self
+		assert: (gate value: #( 0 70000 0 0 ) value: #( 0 0 0 0 ))
+		equals: 'GATE T4 P1 used +70000 at 1000, +0 at 100 (<= 1.2x, or 64 KiB more), 0 full GCs, retained 0 (<= 64 KiB): FAIL'.
+	self
+		assert: (gate value: #( 0 60000 0 0 ) value: #( 0 0 0 0 ))
+		equals: 'GATE T4 P1 used +60000 at 1000, +0 at 100 (<= 1.2x, or 64 KiB more), 0 full GCs, retained 0 (<= 64 KiB): PASS'.
+	self assert: ((gate value: #( 0 60000 0 0 ) value: #( 0 -100000 0 0 )) endsWith: 'PASS').
+	self assert: ((gate value: #( 0 600000 0 0 ) value: #( 0 500000 0 0 )) endsWith: 'PASS').
+	self assert: ((gate value: #( 0 700000 0 0 ) value: #( 0 500000 0 0 )) endsWith: 'FAIL').
+	self assert: ((gate value: #( 0 0 0 1 ) value: #( 0 0 0 0 )) endsWith: 'FAIL').
+	self assert: ((gate value: #( 0 0 70000 0 ) value: #( 0 0 0 0 )) endsWith: 'FAIL')
+]
+
+{ #category : 'tests' }
+LazyProducerBenchmarkTest >> testT4FailsABufferingPipeline [
+	"A lazy pipeline that keeps every element until its end (its select: block adds them to a collection, dropped after the run) retains nothing after the run, and passed the T4 that judged the retained space; it fails the T4 of the used old space during the run. The same pipeline without the buffer passes"
+
+	| bench run |
+	bench := LazyProducerBenchmark new.
+	run := [ :n :buffering |
+	       bench memoryOf: [
+		       | buffer |
+		       buffer := OrderedCollection new.
+		       (((1 to: n) lazy collect: [ :x | Array with: x ]) select: [ :each |
+			        buffering ifTrue: [ buffer add: each ].
+			        true ]) inject: 0 into: [ :sum :each | sum + 1 ] ] ].
+	self deny: (bench t4Large: (run value: 1000000 value: true) small: (run value: 100000 value: true)).
+	self assert: (bench t4Large: (run value: 1000000 value: false) small: (run value: 100000 value: false))
 ]
