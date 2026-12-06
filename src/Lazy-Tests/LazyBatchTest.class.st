@@ -333,6 +333,19 @@ LazyBatchTest >> testSkipContinues [
 ]
 
 { #category : 'tests' }
+LazyBatchTest >> testSkipFailedTakesErrorsOnly [
+	"skipFailed: takes an Error class or an ExceptionSet of them (with exclusions or not): a Warning or another Exception that is no Error could never be skipped (the sources catch Errors), so it is refused when the sequence is made"
+
+	| seq |
+	seq := (1 to: 3) lazy.
+	{ Warning. Notification. Exception. ZeroDivide , Warning. Error , (Warning , ZeroDivide). 'Error'. nil. Object } do: [ :each |
+		self should: [ seq skipFailed: each ] raise: LazyError.
+		self should: [ seq skipFailed: each do: [ :e | ] ] raise: LazyError ].
+	{ Error. LazyFakeFailure. ZeroDivide , LazyFakeFailure. Error - ZeroDivide. ZeroDivide , (LazyFakeFailure , Error) } do: [ :each |
+		self assert: (seq skipFailed: each) asArray equals: #( 1 2 3 ) ]
+]
+
+{ #category : 'tests' }
 LazyBatchTest >> testSkipOnlySourceFailures [
 	"skipFailed: skips the failures of the sources of its chain that can skip them, and only the exceptions it names"
 

@@ -288,6 +288,11 @@ not load them).
   from five work directories pass (0 cells marked, geometric means 0.999-1.001), and a planted
   slowdown of `collect:` is still marked (`collect:` over an Array and a ByteString of a million
   elements, FAIL).
+- 2026-12-06: `zip:` ignores the close errors of the sequence that had not ended when the other
+  one did, whichever is the receiver, by pull as by push, and with two failing closes signals the
+  receiver's once (agy u3 A2, N1); `skipFailed:` takes Error classes and sets of them only (a
+  Warning could never be skipped: A9); `LazyCursor on:` a stream's sequence consumes it (A7);
+  `LazyCursor>>next:` takes an integer >= 0 (A11).
 
 ## License
 

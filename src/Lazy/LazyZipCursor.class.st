@@ -1,5 +1,5 @@
 "
-I am the cursor of a zip: stage: my source's next element, then the other sequence's (its cursor opens at my source's first element); the end when either ends. I close my source first, then the other; when the other ends first, my source is closed at once (an early stop: the errors of that close are ignored, as on the push path).
+I am the cursor of a zip: stage: my source's next element, then the other sequence's (its cursor opens at my source's first element); the end when either ends. I close my source first, then the other. The one that ended first ended normally, and the errors of its close are signalled; the other one stops early, and the errors of its close are ignored, as on the push path: when the other ends first, my source is closed at once (quietly); when my source ends first (or an error of its close unwinds), the other is closed quietly.
 "
 Class {
 	#name : 'LazyZipCursor',
@@ -7,7 +7,8 @@ Class {
 	#instVars : [
 		'other',
 		'otherCursor',
-		'block'
+		'block',
+		'otherEnded'
 	],
 	#category : 'Lazy-Cursors',
 	#package : 'Lazy',
@@ -17,7 +18,11 @@ Class {
 { #category : 'private' }
 LazyZipCursor >> basicClose [
 
-	[ source close ] ensure: [ otherCursor ifNotNil: [ :cursor | cursor close ] ]
+	[ source close ] ifCurtailed: [ otherCursor ifNotNil: [ :cursor | cursor closeQuietly ] ].
+	otherCursor ifNotNil: [ :cursor |
+		otherEnded == true
+			ifTrue: [ cursor close ]
+			ifFalse: [ cursor closeQuietly ] ]
 ]
 
 { #category : 'reading' }
@@ -27,6 +32,7 @@ LazyZipCursor >> basicNext [
 	(mine := source basicNext) == end ifTrue: [ ^ end ].
 	otherCursor ifNil: [ otherCursor := other newCursorEnd: end ].
 	(theirs := otherCursor basicNext) == end ifTrue: [
+		otherEnded := true.
 		source closeQuietly.
 		^ end ].
 	^ block

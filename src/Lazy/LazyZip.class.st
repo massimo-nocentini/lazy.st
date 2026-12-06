@@ -35,17 +35,20 @@ LazyZip >> printStageOn: aStream [
 
 { #category : 'private' }
 LazyZip >> pushInto: aBlock [
-	"The cursor on other opens at my source's first element"
+	"The cursor on other opens at my source's first element. When other ends first, my source stops early (its push closes it quietly) and the errors of other's close are signalled; when my source ends first, other stops early and is closed quietly"
 
 	| holder |
-	holder := Array new: 1.
+	holder := Array new: 2.
 	[ self push: holder into: aBlock ] ifCurtailed: [ (holder at: 1) ifNotNil: [ :cursor | cursor closeQuietly ] ].
-	(holder at: 1) ifNotNil: [ :cursor | cursor close ]
+	(holder at: 1) ifNotNil: [ :cursor |
+		(holder at: 2) == true
+			ifTrue: [ cursor close ]
+			ifFalse: [ cursor closeQuietly ] ]
 ]
 
 { #category : 'private' }
 LazyZip >> push: aHolder into: aBlock [
-	"Put the cursor on other into aHolder when it opens"
+	"Put the cursor on other into aHolder when it opens, and true after it when it ends"
 
 	| cursor end function |
 	function := block.
@@ -54,7 +57,9 @@ LazyZip >> push: aHolder into: aBlock [
 		cursor ifNil: [
 			end := Object new.
 			aHolder at: 1 put: (cursor := other newCursorEnd: end) ].
-		(theirs := cursor basicNext) == end ifTrue: [ ^ self ].
+		(theirs := cursor basicNext) == end ifTrue: [
+			aHolder at: 2 put: true.
+			^ self ].
 		aBlock value: (function
 				 ifNil: [ Array with: each with: theirs ]
 				 ifNotNil: [ function value: each value: theirs ]) ]

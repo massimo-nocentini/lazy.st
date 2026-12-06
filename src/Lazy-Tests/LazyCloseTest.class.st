@@ -107,6 +107,47 @@ LazyCloseTest >> testCloseErrorIgnoredOnEarlyStop [
 ]
 
 { #category : 'tests' }
+LazyCloseTest >> testZipCloseErrors [
+	"zip: ends when either sequence ends: that one ended normally, the errors of its close are signalled; the other stops early, the errors of its close are ignored, by pull as by push, whichever is the receiver. With two failing closes, the receiver's error is signalled once (its source is closed first)"
+
+	| terminals |
+	terminals := {
+		             [ :seq | seq asArray ].
+		             [ :seq | seq cursor upToEnd ].
+		             [ :seq | Array streamContents: [ :out | seq cursor do: [ :each | out nextPut: each ] ] ] }.
+	terminals do: [ :terminal |
+		| source other seen result |
+		"the receiver ends first: the other's close error is ignored"
+		other := self source closeError: LazyTestCloseError.
+		self assert: (terminal value: (#( 7 8 ) lazy zip: other)) equals: #( #( 7 1 ) #( 8 2 ) ).
+		self assertReleasedOnce: other.
+		"the other ends first: the receiver's close error is ignored (the mirror)"
+		source := self source closeError: LazyTestCloseError.
+		self assert: (terminal value: (source zip: #( 7 8 ))) equals: #( #( 1 7 ) #( 2 8 ) ).
+		self assertReleasedOnce: source.
+		"the one that ended signals"
+		other := (LazyTestSource on: #( 1 2 )) closeError: LazyTestCloseError.
+		self should: [ terminal value: (#( 7 8 9 ) lazy zip: other) ] raise: LazyTestCloseError.
+		self assertReleasedOnce: other.
+		source := (LazyTestSource on: #( 1 2 )) closeError: LazyTestCloseError.
+		self should: [ terminal value: (source zip: #( 7 8 9 )) ] raise: LazyTestCloseError.
+		self assertReleasedOnce: source.
+		"both close errors, both of two elements: the receiver ends first; its error is signalled once"
+		source := (LazyTestSource on: #( 1 2 )) closeError: LazyTestCloseError.
+		other := (LazyTestSource on: #( 3 4 )) closeError: ZeroDivide.
+		seen := OrderedCollection new.
+		result := [ terminal value: (source zip: other) ]
+			          on: Error
+			          do: [ :error |
+				          seen add: error class.
+				          error return: #signalled ].
+		self assert: result equals: #signalled.
+		self assert: seen asArray equals: { LazyTestCloseError }.
+		self assertReleasedOnce: source.
+		self assertReleasedOnce: other ]
+]
+
+{ #category : 'tests' }
 LazyCloseTest >> testCloseErrorIgnoredOnUnwind [
 
 	| source |

@@ -134,6 +134,8 @@ LazyCursor >> next: anInteger [
 	"An Array of the next anInteger elements, fewer at the end"
 
 	| stream each |
+	(anInteger isInteger and: [ anInteger >= 0 ]) ifFalse: [
+		^ LazyError signal: 'next: needs an integer >= 0, not ' , anInteger printString ].
 	stream := WriteStream on: (Array new: (anInteger min: 1024 max: 0)).
 	anInteger timesRepeat: [
 		(each := self basicNext) == end ifTrue: [ ^ stream contents ].

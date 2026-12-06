@@ -84,6 +84,33 @@ LazyCursorTest >> testNextColon [
 ]
 
 { #category : 'tests' }
+LazyCursorTest >> testNextColonNeedsACount [
+	"next: takes an integer >= 0, as take: and first: do"
+
+	| cursor |
+	cursor := (1 to: 5) lazy cursor.
+	self should: [ cursor next: -1 ] raise: LazyError.
+	self should: [ cursor next: 1.5 ] raise: LazyError.
+	self should: [ cursor next: nil ] raise: LazyError.
+	self assert: (cursor next: 2) equals: #( 1 2 ).
+	cursor close
+]
+
+{ #category : 'tests' }
+LazyCursorTest >> testOnAStreamSourceConsumesIt [
+	"LazyCursor on: a once-only sequence over a stream consumes it, as its cursor terminal does: a second terminal signals LazyAlreadyConsumed"
+
+	| sequence cursor |
+	sequence := (ReadStream on: #( 1 2 3 4 5 )) lazy.
+	cursor := LazyCursor on: sequence.
+	self assert: cursor next equals: 1.
+	self should: [ sequence asArray ] raise: LazyAlreadyConsumed.
+	self should: [ LazyCursor on: sequence ] raise: LazyAlreadyConsumed.
+	self should: [ sequence cursor ] raise: LazyAlreadyConsumed.
+	self assert: cursor upToEnd equals: #( 2 3 4 5 )
+]
+
+{ #category : 'tests' }
 LazyCursorTest >> testPrintDoesNotRead [
 
 	| log cursor |

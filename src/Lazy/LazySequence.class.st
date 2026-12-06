@@ -25,7 +25,7 @@ Once-only sources. A source that wraps an object that already exists and is cons
 
 Native sources. `LazySequence opening: aBlock` reads the batch source that aBlock answers at each terminal (`nextBatch`, nil at the end, and `close`: see `LazyOpeningSource`); the `Lazy-` packages of the producers (SQLite, SimdCSV, PCRE2, WebFetch) are built on it. `openingCursor: aBlock` reads an object with `next` (nil at the end) and `close`. Batch sizes are the producer's (`LazyGrowth` is a policy that a producer may copy). An asynchronous producer waits inside its `nextBatch` (WebFetch on the semaphore of its call, which the host signals): the process sleeps and the others run; the library has no waiting state and never polls. Such a pipeline in the UI process freezes the UI as a blocking read does: fork it.
 
-Errors. An error in a block is signalled in that block, inside the terminal, and a handler around the terminal sees it; the chain is closed when the stack unwinds. A failure of a native source is signalled by its `nextBatch` after the elements before it, at the pull that reaches the failed element; `skipFailed: exceptions do: aBlock` skips such failures when the source can (`canSkipFailed`, as SimdCSV's reader), never the errors of the stages' blocks. An error of a source's `close` is ignored while the chain unwinds because of another error, on an early stop (`take:`, `takeWhile:`, `zip:` when the other sequence ends first, and the terminals that stop early), on a non-local return and on `Process>>terminate`, by pull as by push; it is signalled after a normal end and by `LazyCursor>>close`. The errors of the library itself: `LazyAlreadyConsumed`, `LazyCursorInUse`, and `LazyError` for a misuse (`take: -1`, `chunked: 0`).
+Errors. An error in a block is signalled in that block, inside the terminal, and a handler around the terminal sees it; the chain is closed when the stack unwinds. A failure of a native source is signalled by its `nextBatch` after the elements before it, at the pull that reaches the failed element; `skipFailed: exceptions do: aBlock` skips such failures when the source can (`canSkipFailed`, as SimdCSV's reader), never the errors of the stages' blocks. An error of a source's `close` is ignored while the chain unwinds because of another error, on an early stop (`take:`, `takeWhile:`, the sequence of a `zip:` that had not ended when the other one did, and the terminals that stop early), on a non-local return and on `Process>>terminate`, by pull as by push; it is signalled after a normal end and by `LazyCursor>>close`. The errors of the library itself: `LazyAlreadyConsumed`, `LazyCursorInUse`, and `LazyError` for a misuse (`take: -1`, `chunked: 0`).
 
 Processes. A recipe can be iterated by several processes at once, each with its own cursors; a `LazyCursor` belongs to one process at a time.
 
@@ -38,6 +38,15 @@ Class {
 	#package : 'Lazy',
 	#tag : 'Sequences'
 }
+
+{ #category : 'private' }
+LazySequence class >> isErrorSelector: anObject [
+	"Whether anObject is an Error class, or an ExceptionSet (with exclusions or not) of Error classes and such sets: what skipFailed: accepts. A Warning or a Notification is no failure of a source (the sources catch Errors only), so skipFailed: refuses it at once rather than let it pass unskipped"
+
+	anObject isBehavior ifTrue: [ ^ anObject includesBehavior: Error ].
+	(anObject isKindOf: ExceptionSet) ifFalse: [ ^ false ].
+	^ (anObject instVarNamed: #exceptions) allSatisfy: [ :each | self isErrorSelector: each ]
+]
 
 { #category : 'sources' }
 LazySequence class >> concat: aCollectionOfSequences [
@@ -455,10 +464,10 @@ LazySequence >> skipFailed: anExceptionSelector [
 
 { #category : 'stages' }
 LazySequence >> skipFailed: anExceptionSelector do: aBlock [
-	"My elements, where a failure that anExceptionSelector (an exception class or an ExceptionSet) handles, of a native source of my chain that can skip it (canSkipFailed), is skipped: aBlock is evaluated with the error (cull:), then the source passes the failed element (skipFailed) and the reading goes on. A source that cannot skip lets the error pass; the errors of the blocks of the stages are never skipped"
+	"My elements, where a failure that anExceptionSelector (an Error class or an ExceptionSet of Error classes: the sources signal their failures as Errors, and catch only those) handles, of a native source of my chain that can skip it (canSkipFailed), is skipped: aBlock is evaluated with the error (cull:), then the source passes the failed element (skipFailed) and the reading goes on. A source that cannot skip lets the error pass; the errors of the blocks of the stages are never skipped"
 
-	((anExceptionSelector isBehavior and: [ anExceptionSelector includesBehavior: Exception ]) or: [ anExceptionSelector isKindOf: ExceptionSet ]) ifFalse: [
-		^ LazyError signal: 'skipFailed: needs an exception class or an ExceptionSet, not ' , anExceptionSelector printString ].
+	(self class isErrorSelector: anExceptionSelector) ifFalse: [
+		^ LazyError signal: 'skipFailed: needs an Error class or an ExceptionSet of them, not ' , anExceptionSelector printString ].
 	^ LazySkipFailed new setSource: self exceptions: anExceptionSelector block: aBlock
 ]
 

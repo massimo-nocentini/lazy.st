@@ -6,7 +6,8 @@ Class {
 	#superclass : 'LazySequence',
 	#instVars : [
 		'stream',
-		'consumer'
+		'consumer',
+		'opened'
 	],
 	#category : 'Lazy-Sources',
 	#package : 'Lazy',
@@ -22,9 +23,10 @@ LazyStreamSource >> newCursorEnd: anObject [
 
 { #category : 'private' }
 LazyStreamSource >> open [
-	"Mark me consumed, or signal LazyAlreadyConsumed when I was"
+	"Mark me consumed, or signal LazyAlreadyConsumed when I was (also when the first terminal was not one that LazyAlreadyConsumed can name, such as LazyCursor on:)"
 
-	consumer ifNotNil: [ :name | ^ LazyAlreadyConsumed new sequence: self consumer: name; signal ].
+	opened == true ifTrue: [ ^ LazyAlreadyConsumed new sequence: self consumer: consumer; signal ].
+	opened := true.
 	consumer := LazyAlreadyConsumed terminalIn: thisContext
 ]
 
