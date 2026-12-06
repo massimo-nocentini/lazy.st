@@ -83,7 +83,8 @@ reader, configured again, for each terminal) and once-only over a stream. Rows a
 batch at a time (for SQLite 16, 32, 64, 128, then 256 rows per batch, the connection's
 `firstBatchRows` doubling to its `rowsPerBatch`, with a sqlite.st that has
 `SQLiteLimits>>firstBatchRows`, 256 rows from the start with an older one; 64 KiB growing to 1 MiB
-for SimdCSV), so the producer's own image code (SQL functions, collations, converters) runs up to a
+for SimdCSV, also after a header read by the configuration block, with a simdcsv.st that has
+`startSmall`), so the producer's own image code (SQL functions, collations, converters) runs up to a
 batch ahead of the consumer; an early stop closes the cursor or reader at once (another connection can then commit);
 a failure is signalled after the elements before it. `skipFailed:` skips SimdCSV's bad records;
 SQLite's cursor cannot skip (a failure resets its statement).
@@ -314,6 +315,9 @@ not load them).
   images alternate which of a layout pair runs first; a cell that takes one sample (above 5 s)
   does so in every image, after a full garbage collection, as the first run decided; every sample
   of a million elements comes after a full garbage collection (agy u3 A5, N4; u7 A10).
+- 2026-12-06: `lazyRecordsFrom:configure:` sends the reader `startSmall` before its configuration
+  block: simdcsv.st 4c455ae starts small only at a first `nextBatch`, and a header read by the
+  block would else start the reader in full batches (agy u3 A6).
 
 ## License
 

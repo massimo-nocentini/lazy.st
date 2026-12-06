@@ -4,7 +4,7 @@ I am the source of `SimdCSV lazyRecordsFrom: aSource configure: aBlock`: the rec
 - Over a String, a ByteArray or a FileReference I am re-iterable: each terminal makes and configures a new reader, and closes it when it ends or stops early.
 - Over a stream I am once-only: the stream is consumed by reading, and the reader closes it, so a second terminal signals `LazyAlreadyConsumed`.
 
-The records come a batch at a time (the reader's `firstBatchBytes`, 64 KiB, growing to its `batchBytes`), so its converters run up to a batch ahead of the consumer. A record that cannot be read is signalled after the records before it, at the pull that reaches it, and `skipFailed: SimdCSVError` (or any of its subclasses) passes it, as the reader's `skipFailedRecord` does.
+The records come a batch at a time (the reader's `firstBatchBytes`, 64 KiB, growing to its `batchBytes`, 1 MiB: I send the reader `startSmall` before aBlock, so that a header read by aBlock does not start it in full batches, as it does for an eager read), so its converters run up to a batch ahead of the consumer. A record that cannot be read is signalled after the records before it, at the pull that reaches it, and `skipFailed: SimdCSVError` (or any of its subclasses) passes it, as the reader's `skipFailedRecord` does.
 "
 Class {
 	#name : 'LazySimdCSVRecords',
@@ -42,6 +42,8 @@ LazySimdCSVRecords >> openReader [
 		opened := true.
 		consumer := LazyAlreadyConsumed terminalIn: thisContext ].
 	reader := SimdCSVReader on: source.
+	"I read by nextBatch: the reader starts with a small batch, also when aBlock reads a header first (a simdcsv.st with startSmall; an older one starts small at a first nextBatch, or always)"
+	(reader respondsTo: #startSmall) ifTrue: [ reader startSmall ].
 	[ configure value: reader ] ifCurtailed: [ reader close ].
 	^ reader
 ]
