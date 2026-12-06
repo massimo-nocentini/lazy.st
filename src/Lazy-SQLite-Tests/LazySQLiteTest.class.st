@@ -1,5 +1,5 @@
 "
-I check Lazy-SQLite: `lazyQuery:` re-runs its query at each terminal and copies its values; an early stop closes the cursor at once, so that another connection commits right after `take: 10` (where a cursor left open keeps it busy); a failure after rows comes after every row before it, at every batch size, by push and by pull, and leaves the connection usable; a prepared statement's sequence signals `LazyCursorInUse` when it is opened inside its own iteration, while `lazyQuery:` opens independent cursors; `aSQLiteCursor lazy` is once-only and reads from where the cursor is; printing runs nothing. Every test is skipped when the VM has no SQLitePlugin.
+I check Lazy-SQLite: `lazyQuery:` re-runs its query at each terminal and copies its values; an early stop closes the cursor at once, so that another connection commits right after `take: 10` (where a cursor left open keeps it busy); a failure after rows comes after every row before it, at every batch size, by push and by pull, and leaves the connection usable; a prepared statement's sequence signals `LazyCursorInUse` when it is opened inside its own iteration, while `lazyQuery:` opens independent cursors; `aSQLiteCursor lazy` is once-only and reads from where the cursor is; printing runs nothing; two processes that open a prepared statement's sequence at once get one cursor and one `LazyCursorInUse` (never `SQLiteMisuse`), while `lazyQuery:` serves both; a closed statement, or one of a previous session of the image, signals `SQLiteClosed`; a cursor of a previous session closes without an error. Every test is skipped when the VM has no SQLitePlugin.
 "
 Class {
 	#name : 'LazySQLiteTest',
@@ -78,6 +78,7 @@ LazySQLiteTest >> setUp [
 { #category : 'running' }
 LazySQLiteTest >> tearDown [
 
+	(SQLitePrimitives respondsTo: #clearTestHooks) ifTrue: [ SQLitePrimitives clearTestHooks ].
 	connections ifNotNil: [
 		connections reverseDo: [ :each |
 			[ each close ]
@@ -214,6 +215,111 @@ LazySQLiteTest >> testStatementHasOneCursorAtATime [
 	self deny: statement hasCursor.
 	self assert: seq count equals: 5.
 	self assert: ((statement lazyRowsWith: #( 8 )) collect: [ :row | row at: 1 ]) asArray equals: #( 9 10 ) ] ensure: [ statement release ]
+]
+
+{ #category : 'helpers' }
+LazySQLiteTest >> restartUnder: aConnection [
+	"As after a save and a restart of the image: a new session (sqlite.st's test hook), and the plugin knows none of the handles of before"
+
+	SQLitePrimitives testHook: #session value: Object new.
+	SQLitePrimitives primRelease: aConnection handle
+]
+
+{ #category : 'helpers' }
+LazySQLiteTest >> twoProcessesRead: aSequence while: aConnection isHeld: aBlock [
+	"Two processes iterate aSequence, which they open while a third process holds aConnection's Mutex (a query in progress), so that both wait to open it at once; each stops on its first element until both have opened or failed. Answer the errors (class names) and the rows read, for aBlock"
+
+	| hold release opened done errors rows processes |
+	hold := Semaphore new.
+	release := Semaphore new.
+	opened := Semaphore new.
+	done := Semaphore new.
+	errors := OrderedCollection new.
+	rows := OrderedCollection new.
+	processes := OrderedCollection new.
+	processes add: [ aConnection critical: [ hold signal. release wait ] ] fork.
+	hold wait.
+	2 timesRepeat: [
+		processes add: [
+			[
+			[ aSequence do: [ :row |
+				rows add: row.
+				opened signal.
+				(Delay forMilliseconds: 50) wait ] ]
+				on: Error
+				do: [ :error |
+					errors add: error class name.
+					opened signal ] ] ensure: [ done signal ] ] fork ].
+	(Delay forMilliseconds: 50) wait.
+	release signal.
+	2 timesRepeat: [ self assert: (done waitTimeoutMSecs: 10000) not ].
+	processes do: [ :each | each isTerminated ifFalse: [ each terminate ] ].
+	aBlock value: errors asArray value: rows asArray
+]
+
+{ #category : 'tests' }
+LazySQLiteTest >> testTwoProcessesOpenAtOnce [
+	"A prepared statement has one cursor: two processes that open its sequence at once get one cursor and one LazyCursorInUse, not SQLiteMisuse (the check and the opening hold the connection's Mutex); lazyQuery: takes a statement of the cache for each cursor and serves both"
+
+	| db statement |
+	"(two rows per batch: a cursor gives its statement back as soon as SQLite has answered the last row)"
+	db := self fill: self memory rows: 1000.
+	db limits: (db limits
+			 rowsPerBatch: 2;
+			 yourself).
+	statement := db prepare: 'SELECT x FROM t WHERE x <= 3 OR x > 999 ORDER BY x'.
+	[
+	self
+		twoProcessesRead: ((statement lazyRowsWith: #( )) collect: [ :row | row at: 1 ])
+		while: db
+		isHeld: [ :errors :rows |
+			self assert: errors equals: #( #LazyCursorInUse ).
+			self assert: rows equals: #( 1 2 3 1000 ) ].
+	self deny: statement hasCursor.
+	self
+		twoProcessesRead: ((db lazyQuery: 'SELECT x FROM t WHERE x <= 3 ORDER BY x') collect: [ :row | row at: 1 ])
+		while: db
+		isHeld: [ :errors :rows |
+			self assert: errors isEmpty.
+			self assert: rows asSortedCollection asArray equals: #( 1 1 2 2 3 3 ) ] ] ensure: [ statement release ]
+]
+
+{ #category : 'tests' }
+LazySQLiteTest >> testClosedStatementSignalsSQLiteClosed [
+	"A prepared statement whose connection was closed, or that is of a previous session of the image, signals SQLiteClosed when its sequence opens, also when its cursor was open then (not LazyCursorInUse)"
+
+	| db statement cursor |
+	db := self fill: self memory rows: 300.
+	statement := db prepare: 'SELECT x FROM t'.
+	cursor := statement cursorWith: #( ).
+	cursor next.
+	db close.
+	self should: [ (statement lazyRowsWith: #( )) asArray ] raise: SQLiteClosed.
+	db := self fill: self memory rows: 300.
+	statement := db prepare: 'SELECT x FROM t'.
+	cursor := statement cursorWith: #( ).
+	cursor next.
+	self restartUnder: db.
+	self should: [ (statement lazyRowsWith: #( )) asArray ] raise: SQLiteClosed
+]
+
+{ #category : 'tests' }
+LazySQLiteTest >> testCloseAfterARestart [
+	"Cursors of lazyQuery: and of lazyRowsWith: that read rows ahead before a restart of the image close without an error (an early stop after a restart, or a direct close), and the sequences signal SQLiteClosed until the connection is reopened"
+
+	| db statement cursors |
+	db := self fill: self memory rows: 1000.
+	statement := db prepare: 'SELECT x FROM t'.
+	cursors := {
+		           (db lazyQuery: 'SELECT x FROM t') cursor.
+		           (statement lazyRowsWith: #( )) cursor }.
+	cursors do: [ :each | self assert: (each next at: 1) equals: 1 ].
+	self restartUnder: db.
+	cursors do: [ :each |
+		each close.
+		self assert: each isClosed ].
+	self should: [ (db lazyQuery: 'SELECT x FROM t') asArray ] raise: SQLiteClosed.
+	self should: [ (statement lazyRowsWith: #( )) asArray ] raise: SQLiteClosed
 ]
 
 { #category : 'helpers' }

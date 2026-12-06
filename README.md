@@ -293,6 +293,10 @@ not load them).
   receiver's once (agy u3 A2, N1); `skipFailed:` takes Error classes and sets of them only (a
   Warning could never be skipped: A9); `LazyCursor on:` a stream's sequence consumes it (A7);
   `LazyCursor>>next:` takes an integer >= 0 (A11).
+- 2026-12-06: `lazyRowsWith:` opens its cursor under the connection's Mutex: two processes that
+  open it at once get one cursor and one `LazyCursorInUse` (one got `SQLiteMisuse`), and a closed
+  statement or one of a previous session signals `SQLiteClosed` (not `LazyCursorInUse`) (agy u3
+  A4); tests of two processes, of a closed statement and of cursors closed after a restart (A12).
 
 ## License
 

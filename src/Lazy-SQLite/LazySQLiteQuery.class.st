@@ -33,13 +33,15 @@ LazySQLiteQuery class >> onStatement: aStatement values: aCollection [
 
 { #category : 'private' }
 LazySQLiteQuery >> openCursor [
-	"A new SQLiteCursor on the rows"
+	"A new SQLiteCursor on the rows. For a prepared statement, the checks and the opening hold the connection's Mutex (re-entrant), so that two processes cannot both pass the check; a statement that is closed or of a previous session of the image signals SQLiteClosed (cursorWith:), not LazyCursorInUse"
 
 	statement ifNil: [ ^ connection query: sql with: values ].
-	statement hasCursor ifTrue: [
-		^ LazyCursorInUse new signal: 'the statement ' , (statement sql printStringLimitedTo: 60)
-			  , ' has an open cursor: a prepared statement has one at a time (lazyQuery: takes a statement of the cache for each cursor)' ].
-	^ statement cursorWith: values
+	^ statement connection critical: [
+		  (statement isClosed or: [ statement isOfThisSession not ]) ifFalse: [
+			  statement hasCursor ifTrue: [
+				  ^ LazyCursorInUse new signal: 'the statement ' , (statement sql printStringLimitedTo: 60)
+					    , ' has an open cursor: a prepared statement has one at a time (lazyQuery: takes a statement of the cache for each cursor)' ] ].
+		  statement cursorWith: values ]
 ]
 
 { #category : 'printing' }
