@@ -41,28 +41,47 @@ Class {
 
 { #category : 'private' }
 LazySequence class >> isErrorSelector: anObject [
-	"Whether anObject is an Error class, or an ExceptionSet (with exclusions or not) of Error classes and such sets that names one at least: what skipFailed: accepts. A Warning or a Notification is no failure of a source (the sources catch Errors only), so skipFailed: refuses it at once rather than let it pass unskipped; and an empty ExceptionSet, which would skip nothing"
+	"Whether anObject is an Error class, or an ExceptionSet (with exclusions or not) of Error classes and such sets that leaves one at least: what skipFailed: accepts. A Warning or a Notification is no failure of a source (the sources catch Errors only), so skipFailed: refuses it at once rather than let it pass unskipped; and an ExceptionSet that names no Error class, or excludes all it names (Error - Error), which would skip nothing"
 
-	^ (self errorClassesIn: anObject) > 0
+	^ (self errorClassesIn: anObject) ifNil: [ false ] ifNotNil: [ :classes | classes notEmpty ]
 ]
 
 { #category : 'private' }
 LazySequence class >> errorClassesIn: anObject [
-	"How many Error classes anObject names (an Error class, or an ExceptionSet of them and of such sets); -1 when it is or holds anything else"
+	"The Error classes that anObject names (an Error class, or an ExceptionSet of them and of such sets) and does not exclude whole; nil when it is or holds anything else, or excludes what is no exception"
 
-	| count |
+	| classes exclusions |
 	anObject isBehavior ifTrue: [
 		^ (anObject includesBehavior: Error)
-			  ifTrue: [ 1 ]
-			  ifFalse: [ -1 ] ].
-	(anObject isKindOf: ExceptionSet) ifFalse: [ ^ -1 ].
-	count := 0.
-	(anObject instVarNamed: #exceptions) do: [ :each |
-		| classes |
-		classes := self errorClassesIn: each.
-		classes < 0 ifTrue: [ ^ -1 ].
-		count := count + classes ].
-	^ count
+			  ifTrue: [ { anObject } ]
+			  ifFalse: [ nil ] ].
+	(anObject isKindOf: ExceptionSet) ifFalse: [ ^ nil ].
+	classes := OrderedCollection new.
+	(anObject instVarNamed: #exceptions) do: [ :each | (self errorClassesIn: each) ifNil: [ ^ nil ] ifNotNil: [ :found | classes addAll: found ] ].
+	(anObject class allInstVarNames includes: #exclusions) ifFalse: [ ^ classes ].
+	exclusions := anObject instVarNamed: #exclusions.
+	(exclusions allSatisfy: [ :each | self isExceptionSelector: each ]) ifFalse: [ ^ nil ].
+	^ classes reject: [ :each | exclusions anySatisfy: [ :exclusion | self does: exclusion exclude: each ] ]
+]
+
+{ #category : 'private' }
+LazySequence class >> isExceptionSelector: anObject [
+	"Whether anObject is an Exception class, or an ExceptionSet of them and of such sets, with exclusions or not"
+
+	anObject isBehavior ifTrue: [ ^ anObject includesBehavior: Exception ].
+	(anObject isKindOf: ExceptionSet) ifFalse: [ ^ false ].
+	((anObject instVarNamed: #exceptions) allSatisfy: [ :each | self isExceptionSelector: each ]) ifFalse: [ ^ false ].
+	^ (anObject class allInstVarNames includes: #exclusions) not or: [
+		  (anObject instVarNamed: #exclusions) allSatisfy: [ :each | self isExceptionSelector: each ] ]
+]
+
+{ #category : 'private' }
+LazySequence class >> does: anExclusion exclude: anErrorClass [
+	"Does anExclusion take every exception of anErrorClass away? An ExceptionSet with exclusions of its own is taken to exclude nothing whole (so that a selector that skips something is never refused)"
+
+	anExclusion isBehavior ifTrue: [ ^ anErrorClass includesBehavior: anExclusion ].
+	(anExclusion class allInstVarNames includes: #exclusions) ifTrue: [ ^ false ].
+	^ (anExclusion instVarNamed: #exceptions) anySatisfy: [ :each | self does: each exclude: anErrorClass ]
 ]
 
 { #category : 'sources' }
