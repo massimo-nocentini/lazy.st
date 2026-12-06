@@ -17,7 +17,7 @@ then `GL-MEM` and `GL-T5` lines, and the gate (thresholds of the design, per VM:
 	GATE T1 <P1|P3> lazy/hand <ratio> (<= 1.10): PASS|FAIL
 	GATE T2 <P1|P3> eager/lazy <ratio> (>= 1.5 on Cog, 1.15 else): PASS|FAIL
 	GATE T3 P2 <ms> ms (<= 0.5 ms on Cog, 2 ms else): PASS|FAIL
-	GATE T4 <P1|P3> used +<bytes> at <n>, +<bytes> at <n/10> (<= 1.2x, or 64 KiB more), <g> full GCs, retained <bytes> (<= 64 KiB): PASS|FAIL
+	GATE T4 <P1|P3> used <+-bytes> at <n>, <+-bytes> at <n/10> (<= 1.2x, or 64 KiB more), <g> full GCs, retained <bytes> (<= 64 KiB): PASS|FAIL
 	GATE T5 ...: PASS|FAIL
 	LAZY GATE: <VM> rows=<n>: PASS|FAIL
 
@@ -180,7 +180,7 @@ LazyProducerBenchmark >> gateOn: aStream [
 		(large notNil and: [ small notNil ]) ifTrue: [
 			line
 				value: 'T4 ' , (case copyFrom: 1 to: 2)
-				value: 'used +' , large second printString , ' at ' , rows printString , ', +' , small second printString , ' at '
+				value: 'used ' , (self signed: large second) , ' at ' , rows printString , ', ' , (self signed: small second) , ' at '
 					, (rows // 10) printString , ' (<= 1.2x, or 64 KiB more), ' , large fourth printString , ' full GCs, retained '
 					, large third printString , ' (<= 64 KiB)'
 				value: (self t4Large: large small: small) ] ].
@@ -264,10 +264,10 @@ LazyProducerBenchmark >> memoryOn: aStream [
 				nextPutAll: case key;
 				nextPutAll: ' n=';
 				print: n;
-				nextPutAll: ' heap +';
-				print: growth first;
-				nextPutAll: ' used +';
-				print: growth second;
+				nextPutAll: ' heap ';
+				nextPutAll: (self signed: growth first);
+				nextPutAll: ' used ';
+				nextPutAll: (self signed: growth second);
 				nextPutAll: ' retained ';
 				print: growth third;
 				nextPutAll: ' fullGCs ';
@@ -537,4 +537,13 @@ LazyProducerBenchmark >> time: anArray on: aStream [
 			print: (checks at: index);
 			cr;
 			flush ]
+]
+
+{ #category : 'printing' }
+LazyProducerBenchmark >> signed: anInteger [
+	"anInteger printed with its sign, + for 0 and above"
+
+	^ anInteger < 0
+		  ifTrue: [ anInteger printString ]
+		  ifFalse: [ '+' , anInteger printString ]
 ]

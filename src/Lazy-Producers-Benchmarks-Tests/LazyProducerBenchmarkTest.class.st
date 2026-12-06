@@ -59,7 +59,12 @@ LazyProducerBenchmarkTest >> testT4JudgesUsedSpaceDuringTheRun [
 	self
 		assert: (gate value: #( 0 60000 0 0 ) value: #( 0 0 0 0 ))
 		equals: 'GATE T4 P1 used +60000 at 1000, +0 at 100 (<= 1.2x, or 64 KiB more), 0 full GCs, retained 0 (<= 64 KiB): PASS'.
-	self assert: ((gate value: #( 0 60000 0 0 ) value: #( 0 -100000 0 0 )) endsWith: 'PASS').
+	self
+		assert: (gate value: #( 0 60000 0 0 ) value: #( 0 -100000 0 0 ))
+		equals: 'GATE T4 P1 used +60000 at 1000, -100000 at 100 (<= 1.2x, or 64 KiB more), 0 full GCs, retained 0 (<= 64 KiB): PASS'.
+	self
+		assert: (gate value: #( 0 -184 -16 0 ) value: #( 0 0 0 0 ))
+		equals: 'GATE T4 P1 used -184 at 1000, +0 at 100 (<= 1.2x, or 64 KiB more), 0 full GCs, retained -16 (<= 64 KiB): PASS'.
 	self assert: ((gate value: #( 0 600000 0 0 ) value: #( 0 500000 0 0 )) endsWith: 'PASS').
 	self assert: ((gate value: #( 0 700000 0 0 ) value: #( 0 500000 0 0 )) endsWith: 'FAIL').
 	self assert: ((gate value: #( 0 0 0 1 ) value: #( 0 0 0 0 )) endsWith: 'FAIL').
