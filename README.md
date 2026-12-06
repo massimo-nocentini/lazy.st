@@ -191,7 +191,9 @@ not load them).
   10, 1000 and 1,000,000 elements; `scripts/eager-regression.st`) on copies of an image without
   and with lazy.st, pinned to one core, in pairs of heap layouts that differ only by what was
   loaded with Metacello, a dummy package or lazy.st (on Cog any change to an image moves eager
-  timings by several per cent: the script's header says why), and marks a cell when, in the
+  timings by several per cent: the script's header says why; each layout loads a probe class
+  and a ByteArray of its own size first, so that what is loaded after them lands at other
+  places in each layout, and the luck of those places does not repeat in every pair), and marks a cell when, in the
   median over the rounds and the pairs of layouts, the image with lazy.st is more than 2 %
   slower than the one without it in the same round, and in every pair of layouts the median
   over the rounds is more than 1 % slower. Every image is
@@ -279,6 +281,13 @@ not load them).
   a cell is judged on the median over the rounds of after-M / before-M in the same round, not on
   the best sample of each image (one round that favoured every image without lazy.st marked
   cells that its five other rounds cleared); the samples carry their round (`before-0@1`).
+- 2026-12-06: the eager regression check builds each layout with its probe class, and a ByteArray
+  of M x 4,099 bytes, before the dummy package or lazy.st (they came last): lazy.st's objects then
+  land at other places in each layout. With the probe last, identical code failed 4 runs of 5
+  (one or two cells each, 1.06-1.14 in every pair and every confirming round); now 5 runs of 5
+  from five work directories pass (0 cells marked, geometric means 0.999-1.001), and a planted
+  slowdown of `collect:` is still marked (`collect:` over an Array and a ByteString of a million
+  elements, FAIL).
 
 ## License
 

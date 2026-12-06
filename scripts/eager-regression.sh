@@ -14,14 +14,27 @@
 # with lazy.st against one without would measure that luck, not lazy.st.  So
 # the script compares layouts in pairs that differ only by what was loaded:
 #
-#   before-M  the image, plus a dummy package (BaselineOfZzLayoutProbe: one
-#             class of 60 methods, written into the work directory) loaded
-#             with Metacello, plus a class ZzLayoutProbe of M trivial methods
-#             (none for M = 0), saved;
-#   after-M   the image, plus the groups EAGER_GROUPS of BaselineOfLazy
-#             ('Core' by default) loaded by scripts/load.st, plus the file
-#             EAGER_AFTER_ST when it is set (see below), plus the same class
-#             of M methods, saved;
+#   before-M  the image, plus a class ZzLayoutProbe of M trivial methods
+#             and a global ByteArray of M x 4,099 bytes (none for M = 0, so
+#             that the layouts differ by sizes that are not multiples of a
+#             cache line or a page), plus a dummy package (BaselineOfZzLayoutProbe:
+#             one class of 60 methods, written into the work directory) loaded
+#             with Metacello, saved;
+#   after-M   the image, plus the same class and ByteArray, plus the groups
+#             EAGER_GROUPS of BaselineOfLazy ('Core' by default) loaded by
+#             scripts/load.st, plus the file EAGER_AFTER_ST when it is set
+#             (see below), saved;
+#
+# The probe class comes first, so that what is loaded after it lands at
+# other places in each layout.  With the probe class last (as this script
+# had it), every after-M held lazy.st's objects at the same places and so
+# shared their luck: run on identical code from five work directories, 4 of
+# 5 runs failed, each on 1-2 cells of its own that every layout pair and
+# every confirming round of the run showed slower (with:collect: over a
+# ByteString of a million elements 1.12-1.14, detect:ifNone: over an Array
+# of 10 1.08-1.12), and that a run of the same images with 16 rounds in 16
+# places found within 1 %.  A slowdown of an operation shows in every
+# layout; the luck of where an object lands now differs between them.
 #
 # for each M of EAGER_LAYOUTS ('0 1 10' by default), in the work directory
 # EAGER_WORK_DIR (or a new one in TMPDIR), as img/before-M/Eager.image and
@@ -154,7 +167,7 @@
 # the others is judged.
 #
 # EAGER_AFTER_ST is a file of Smalltalk that every after-M image runs (st
-# --save) after lazy.st and before its probe class: a producer change to
+# --save) after lazy.st (and after its probe class): a producer change to
 # measure with lazy.st, or a planted slowdown to see the check fail.  It
 # must print a line 'eager-after: ok' (the image is not kept otherwise).
 #
@@ -318,6 +331,24 @@ for dir in $images; do
     test -f "$WORK/img/$dir/Eager.image" && continue
     m=${dir#*-}
     stage '' "$build"
+    # the probe class first (M = 0: a save with nothing more), so that what is
+    # loaded after it lands at other places in each layout
+    {
+	echo '"the layout probe: a class of trivial methods, or nothing"'
+	if test "$m" -gt 0; then
+	    echo "| class | class := (Object << #ZzLayoutProbe) package: 'ZzLayoutProbe'; install."
+	    echo "1 to: $m do: [ :i | class compile: 'zz' , i printString , ' ^ ' , i printString classified: 'probe' ]."
+	    echo "Smalltalk globals at: #ZzLayoutProbePad put: (ByteArray new: $m * 4099)."
+	    echo "Stdio stdout nextPutAll: 'probe ' , class selectors size printString; lf; flush."
+	else
+	    echo "Stdio stdout nextPutAll: 'probe 0'; lf; flush."
+	fi
+    } >"$WORK/probe-$m.st"
+    pharo "$build" st --save --quit "$WORK/probe-$m.st" >"$WORK/$dir.probe" 2>&1
+    if ! tr '\r' '\n' <"$WORK/$dir.probe" | grep -q "^probe $m\$"; then
+	echo "FAIL: the probe class of $dir (see $WORK/$dir.probe)" >&2
+	exit 1
+    fi
     case $dir in
     before-*)
 	pharo "$build" st --save --quit "$WORK/zz-probe.st" >"$WORK/$dir.load" 2>&1
@@ -340,22 +371,6 @@ for dir in $images; do
 	    fi
 	fi ;;
     esac
-    # the probe class (M = 0: a save with nothing more)
-    {
-	echo '"the layout probe: a class of trivial methods, or nothing"'
-	if test "$m" -gt 0; then
-	    echo "| class | class := (Object << #ZzLayoutProbe) package: 'ZzLayoutProbe'; install."
-	    echo "1 to: $m do: [ :i | class compile: 'zz' , i printString , ' ^ ' , i printString classified: 'probe' ]."
-	    echo "Stdio stdout nextPutAll: 'probe ' , class selectors size printString; lf; flush."
-	else
-	    echo "Stdio stdout nextPutAll: 'probe 0'; lf; flush."
-	fi
-    } >"$WORK/probe-$m.st"
-    pharo "$build" st --save --quit "$WORK/probe-$m.st" >"$WORK/$dir.probe" 2>&1
-    if ! tr '\r' '\n' <"$WORK/$dir.probe" | grep -q "^probe $m\$"; then
-	echo "FAIL: the probe class of $dir (see $WORK/$dir.probe)" >&2
-	exit 1
-    fi
     mkdir -p "$WORK/img/$dir" && mv "$build/Eager.image" "$build/Eager.changes" "$WORK/img/$dir/" || exit 1
 done
 rm -rf "$build"
