@@ -146,11 +146,16 @@
 #
 #   eager: <n> cells, <m> marked, worst <aft/bef> (<cell>), geomean after/before <g>: PASS|FAIL
 #
-# where g is the geometric mean over every cell of best-after / best-before.
+# where g is the geometric mean over every cell of best-after / best-before
+# (the best samples of the first rounds; the rerun's only judge the
+# candidates).  EAGER_REPORT=1 writes nothing into EAGER_WORK_DIR (a
+# read-only one works).
 #
-# Marks.  Every cell whose paired median is above EAGER_LIMIT (1.02) after
-# the first rounds is a candidate ('?' or '<' in that table), whatever its
-# pairs, and is rerun; a cell is marked ('<') when its paired median is above
+# Marks.  Every cell whose paired median is above half the limit (1.01 for
+# EAGER_LIMIT 1.02) after the first rounds is a candidate, whatever its pairs,
+# and is rerun (a cell above EAGER_LIMIT shows '?' or '<' in that table; a
+# gate at the limit itself let a planted 9 % slowdown, paired 1.011 over 2
+# rounds, pass without a rerun); a cell is marked ('<') when its paired median is above
 # EAGER_LIMIT and at least half of the layouts (rounded up: 2 of 3) are above
 # half the limit.  (This script wanted every layout above it, and so let a
 # cell 4 % slower in two layouts of three pass, as with:collect: over an
@@ -280,7 +285,8 @@ awk -v limit="$limit" -v pairLimit="$(echo "$limit" | awk '{ print 1 + ($1 - 1) 
     { split($1, id, "@"); img = id[1]; rnd = (2 in id) ? id[2] : FILENAME
       key = $2 " " $3 " " $4; t = $5 + 0
       if (!(key in seen)) { seen[key] = 1; order[++n] = key }
-      k = img SUBSEP key; if (!(k in best) || t < best[k]) best[k] = t
+      # the best times of the table and the geomeans come from the first rounds alone (the rerun samples only judge the candidates)
+      k = img SUBSEP key; if (FILENAME != rerun && (!(k in best) || t < best[k])) best[k] = t
       nsets = (FILENAME == rerun) ? 2 : 1; S[1] = "A"; S[2] = "C"
       for (z = 1; z <= nsets; z++) {
         kr = S[z] SUBSEP k SUBSEP rnd; if (!(kr in rbest) || t < rbest[kr]) rbest[kr] = t
@@ -302,8 +308,8 @@ awk -v limit="$limit" -v pairLimit="$(echo "$limit" | awk '{ print 1 + ($1 - 1) 
         r = ba / bb; g += log(r)
         paired("A", k); p = NA > 0 ? P : r; slower = SLOWER
         flag = ""
-        # a candidate of the first rounds: paired above limit, whatever the layouts (it is rerun)
-        if (p > limit) candidates = candidates (candidates == "" ? "" : "|") k " "
+        # a candidate of the first rounds: paired above pairLimit (half the limit), whatever the layouts: it is rerun, and the rerun alone judges it against limit (a gate at limit itself on 2 rounds let real slowdowns of 2-9 % through)
+        if (p > pairLimit) candidates = candidates (candidates == "" ? "" : "|") k " "
         if (rerun != "") {
           # judged on the rerun samples alone
           if ((k " ") in cand) { paired("C", k); flag = sprintf(" rerun %.3f %d/%d", P, SLOWER, nl); if (P > limit && SLOWER >= need) { above++; flag = flag " <"; marks = marks (marks == "" ? "" : "|") k " " } } }
@@ -334,8 +340,14 @@ final_report() { # over the samples and, when there are any, the rerun ones (jud
     fi
 }
 if test -n "${EAGER_REPORT:-}"; then
+    # a report of an existing work directory writes nothing there: its candidates and marks go to a scratch directory
+    reportWork=$WORK
+    WORK=$(mktemp -d "${TMPDIR:-/tmp}/eager-report.XXXXXX") || exit 1
+    test -f "$reportWork/candidates" && cp "$reportWork/candidates" "$WORK/candidates"
     final_report
-    exit $?
+    status=$?
+    rm -rf "$WORK"
+    exit $status
 fi
 
 # stage image place: an empty directory place with a fresh copy of the image

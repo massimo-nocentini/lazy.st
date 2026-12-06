@@ -139,8 +139,7 @@ measure := [ :cell :count | | collection reps block best large sample |
 			elapsed ].
 		(slowFixed and: [ slowCells notEmpty and: [ matches value: cell fourth value: slowCells ] ])
 			ifTrue: [
-				"a cell that takes one sample in every image: a full garbage collection and the sample, no warm-up (a 30-70 s cell)"
-				Smalltalk garbageCollect.
+				"a cell that takes one sample in every image: the sample alone, no warm-up (a 30-70 s cell), as the first image took it (its own scavenge or, for a million elements, full garbage collection before it: a second one here made the later images differ from the first)"
 				best := sample value.
 				taken := 1 ]
 			ifFalse: [

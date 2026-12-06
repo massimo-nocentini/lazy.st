@@ -322,6 +322,12 @@ not load them).
   indexed for a first record after `skipHeader`); `LazySQLiteTest` waits with
   `waitTimeoutSeconds:` (Pharo 15 deprecates `waitTimeoutMSecs:` and rewrote the test at each run)
   (agy's review of workflow 4, A8, A9).
+- 2026-12-06: the eager regression check reruns every cell above half the limit (1.01) after its
+  first rounds, not only those above the limit (a planted 9 % slowdown of `collect:` over a
+  ByteString of a million elements, paired 1.011 over 2 rounds, passed without a rerun); the table's
+  best times and geomeans come from the first rounds alone, as documented; a cell taken in one sample
+  gets the same collection before it in every image; `EAGER_REPORT=1` writes nothing into the work
+  directory (agy's review of workflow 4, A3, A6).
 
 ## License
 
