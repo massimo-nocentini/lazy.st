@@ -82,6 +82,29 @@ LazySimdCSVTest >> testEarlyStopClosesTheReader [
 ]
 
 { #category : 'tests' }
+LazySimdCSVTest >> testHeaderInTheConfigurationStartsSmall [
+	"A configuration block that reads a header (skipHeader) reads before the first nextBatch, which would start the reader in full batches (1 MiB): lazyRecordsFrom:configure: sends it startSmall first, so that the first record of 20,000 (about 400 KB) indexes a first small batch (64 KiB), not the whole input (simdcsv.st's SimdCSVTestCountingBackend counts the units indexed)"
+
+	| counting text first |
+	(SimdCSVReader canUnderstand: #startSmall) ifFalse: [ ^ self skip: 'a simdcsv.st without startSmall starts small at a first nextBatch, or always' ].
+	counting := Smalltalk globals at: #SimdCSVTestCountingBackend ifAbsent: [ ^ self skip: 'SimdCSV-Tests (SimdCSVTestCountingBackend) is not loaded' ].
+	text := (String streamContents: [ :out |
+		         out nextPutAll: 'n,m,name'; lf.
+		         out nextPutAll: (self lines: 20000) ]) asByteArray.
+	counting := counting on: SimdCSVBackend current.
+	[
+	SimdCSVBackend testHook: #backend value: counting.
+	first := (SimdCSV lazyRecordsFrom: text configure: [ :reader |
+		          reader skipHeader.
+		          reader
+			          addIntegerField;
+			          addIntegerField;
+			          addField ]) first ] ensure: [ SimdCSVBackend testHook: #backend value: nil ].
+	self assert: first equals: #( 1 3 'name1' ).
+	self assert: counting units <= 65536 description: [ counting units printString , ' units indexed for the first record' ]
+]
+
+{ #category : 'tests' }
 LazySimdCSVTest >> testFailureAfterRecords [
 	"The record that cannot be read (record 1000) comes after the 999 before it, at every batch size, by push and by pull; skipFailed: passes it"
 

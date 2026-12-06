@@ -318,6 +318,10 @@ not load them).
 - 2026-12-06: `lazyRecordsFrom:configure:` sends the reader `startSmall` before its configuration
   block: simdcsv.st 4c455ae starts small only at a first `nextBatch`, and a header read by the
   block would else start the reader in full batches (agy u3 A6).
+- 2026-12-06: `LazySimdCSVTest>>#testHeaderInTheConfigurationStartsSmall` checks it (the units
+  indexed for a first record after `skipHeader`); `LazySQLiteTest` waits with
+  `waitTimeoutSeconds:` (Pharo 15 deprecates `waitTimeoutMSecs:` and rewrote the test at each run)
+  (agy's review of workflow 4, A8, A9).
 
 ## License
 

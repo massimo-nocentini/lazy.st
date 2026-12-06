@@ -227,12 +227,11 @@ LazySQLiteTest >> restartUnder: aConnection [
 
 { #category : 'helpers' }
 LazySQLiteTest >> twoProcessesRead: aSequence while: aConnection isHeld: aBlock [
-	"Two processes iterate aSequence, which they open while a third process holds aConnection's Mutex (a query in progress), so that both wait to open it at once; each stops on its first element until both have opened or failed. Answer the errors (class names) and the rows read, for aBlock"
+	"Two processes iterate aSequence, which they open while a third process holds aConnection's Mutex (a query in progress), so that both wait to open it at once; each waits 50 ms after each element, so that both have opened or failed before either ends. Answer the errors (class names) and the rows read, for aBlock"
 
-	| hold release opened done errors rows processes |
+	| hold release done errors rows processes |
 	hold := Semaphore new.
 	release := Semaphore new.
-	opened := Semaphore new.
 	done := Semaphore new.
 	errors := OrderedCollection new.
 	rows := OrderedCollection new.
@@ -244,15 +243,13 @@ LazySQLiteTest >> twoProcessesRead: aSequence while: aConnection isHeld: aBlock 
 			[
 			[ aSequence do: [ :row |
 				rows add: row.
-				opened signal.
 				(Delay forMilliseconds: 50) wait ] ]
 				on: Error
-				do: [ :error |
-					errors add: error class name.
-					opened signal ] ] ensure: [ done signal ] ] fork ].
+				do: [ :error | errors add: error class name ] ] ensure: [ done signal ] ] fork ].
 	(Delay forMilliseconds: 50) wait.
 	release signal.
-	2 timesRepeat: [ self assert: (done waitTimeoutMSecs: 10000) not ].
+	"waitTimeoutSeconds: is in Pharo 12 to 15 (waitTimeoutMSecs: is deprecated in Pharo 15, whose automatic rewrite changed this method at each run)"
+	2 timesRepeat: [ self deny: (done waitTimeoutSeconds: 10) ].
 	processes do: [ :each | each isTerminated ifFalse: [ each terminate ] ].
 	aBlock value: errors asArray value: rows asArray
 ]
