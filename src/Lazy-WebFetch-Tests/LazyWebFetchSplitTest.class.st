@@ -283,6 +283,26 @@ LazyWebFetchSplitTest >> testLineTooLongReadsNoFurther [
 ]
 
 { #category : 'tests' }
+LazyWebFetchSplitTest >> testCloseEndsTheLines [
+	"After close, nextBatch answers nil, also when a line beyond the limit was read (it signalled LazyWebFetchLineTooLong before), and the buffer of a long line is given back"
+
+	| source big |
+	source := LazyWebFetchLines on: (LazyWebFetchPieces on: { (self bytes: 'ab\n') , (ByteArray new: 20 withAll: $x asInteger) }) maxLineBytes: 8.
+	self assert: ((LazySequence fromBatchSource: source) take: 1) asArray equals: #( 'ab' ).
+	self assert: source isClosed.
+	self assert: source nextBatch isNil.
+	self assert: source nextBatch isNil.
+	big := ByteArray new: 700000 withAll: $x asInteger.
+	source := LazyWebFetchLines on: ((LazyWebFetchPieces on: (self cuts: (self bytes: 'a\n') , big at: (2 to: 700002 by: 100000) asArray)) failAtEnd; yourself).
+	self assert: source nextBatch equals: #( 'a' ).
+	self should: [ source nextBatch ] raise: Error.
+	self assert: (source instVarNamed: #partial) originalContents size > 65536.
+	source close.
+	self assert: (source instVarNamed: #partial) originalContents size <= 65536.
+	self assert: source nextBatch isNil
+]
+
+{ #category : 'tests' }
 LazyWebFetchSplitTest >> testLongLineGivesItsBufferBack [
 	"The bytes of a line that spans chunks wait in a buffer that grows with them; after a long line it is given back"
 

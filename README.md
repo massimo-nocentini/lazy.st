@@ -297,6 +297,8 @@ not load them).
   open it at once get one cursor and one `LazyCursorInUse` (one got `SQLiteMisuse`), and a closed
   statement or one of a previous session signals `SQLiteClosed` (not `LazyCursorInUse`) (agy u3
   A4); tests of two processes, of a closed statement and of cursors closed after a restart (A12).
+- 2026-12-06: after `close`, `lazyLines`'s `nextBatch` answers nil, also after a line beyond the
+  limit (it signalled `LazyWebFetchLineTooLong`), and the buffer of a long line is dropped (agy u3 A8).
 
 ## License
 

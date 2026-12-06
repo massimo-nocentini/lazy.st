@@ -80,8 +80,11 @@ LazyWebFetchLines >> addLine: aByteArray from: start to: stop [
 
 { #category : 'lifecycle' }
 LazyWebFetchLines >> close [
+	"No more lines: nextBatch answers nil, also after a line that was too long, and the buffer of a long line is dropped"
 
-	partial resetContents.
+	ended := true.
+	tooLong := false.
+	partial := WriteStream on: (ByteArray new: 256).
 	lines removeAll.
 	super close
 ]
