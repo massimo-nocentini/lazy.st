@@ -88,6 +88,11 @@ for SimdCSV, also after a header read by the configuration block, with a simdcsv
 batch ahead of the consumer; an early stop closes the cursor or reader at once (another connection can then commit);
 a failure is signalled after the elements before it. `skipFailed:` skips SimdCSV's bad records;
 SQLite's cursor cannot skip (a failure resets its statement).
+A handler that changes a SimdCSV reader's configuration (a separator, a dialect, a converter) and
+lets the sequence go on loses no record: the record that an escaping error abandoned is read again,
+from its start, with the new configuration, and each record comes at most once (simdcsv.st e95d735;
+accepted as the semantics in Phase 2's decision D5). A reader, and so a once-only sequence over one,
+belongs to one process at a time.
 
 The PCRE2 sequences are re-iterable: each terminal searches the subject again, as it is then (it
 is not copied), through a `PCRE2MatchCursor` whose batches grow from 16 matches a call of the
@@ -220,6 +225,33 @@ not load them).
   producer change measured with it). `scripts/eager-regression-test.sh` checks those verdicts
   on made-up timings.
 
+## Measurements: gate G-L
+
+The gate of the design (pharo-vm's Phase 2 specification, 2.6), run by `scripts/producer-bench.sh`
+over a file database of a million rows and the same rows as 25.4 MB of CSV, on the native Cog VM
+(best of 5) and the WebAssembly VM of node (best of 3), Pharo 15, 2026-12-06:
+
+| test | rule | Cog | WebAssembly |
+|---|---|---|---|
+| T1 a lazy full scan against a hand loop over the producer | at most 1.10x | SQLite 1.020, SimdCSV 0.973 | 1.030, 0.931 |
+| T2 eager (`rowsOf:`, `upToEnd`, then `select:`) against lazy | lazy at least 1.5x faster (1.15x) | 3.46x, 2.35x | 2.01x, 1.78x |
+| T3 `take: 1000` of the million rows | at most 0.5 ms (2 ms) | 0.732 ms: **missed (1.46x)** | 2.64 ms: **missed (1.32x)** |
+| T4 old space used during a run at 1e6 rows against 1e5 | at most 1.2x or 64 KiB more, no full GC, at most 64 KiB retained | +25,744 bytes, 0 GCs | +14,648 bytes, 0 GCs |
+| T5 a failure after 999 rows at 1, 7, 256 and 4096 rows per batch | the rows, then the error | pass | pass |
+
+T3's miss is the producer's own cost of its first rows: a hand loop of `next` over the same cursor
+takes 0.723 ms (2.56 ms) and misses too. The user accepted it on 2026-12-05. `scripts/bench.sh`
+compares the pipelines of three stages with the design's prototype, which measured 26 ns per
+element by pull and 29 ns by push on Cog (192 and 143 on WebAssembly), against 157-229 ns for eager
+`collect:`/`select:` over a million elements.
+
+Loading lazy.st and the producers' batched cursors changes none of Pharo's eager collection
+operations (`scripts/eager-regression.sh`, 150 cells, 3 layouts, every candidate rerun with decoys):
+0 cells marked, geometric mean of the paired medians +0.3 % without vm-plugins-primitives.st's
+overrides, and the 135 cells the overrides do not reach within -0.2 % to +0.3 % with them. The
+producers' own eager APIs were measured by each producer's commits (SQLite at most 1.018, PCRE2
+1.016, SimdCSV 0.993-1.007 paired).
+
 ## Changes
 
 - 2026-12-05: package `Lazy` (sequences, sources, stages, terminals, `LazyCursor`, errors),
@@ -328,6 +360,8 @@ not load them).
   best times and geomeans come from the first rounds alone, as documented; a cell taken in one sample
   gets the same collection before it in every image; `EAGER_REPORT=1` writes nothing into the work
   directory (agy's review of workflow 4, A3, A6).
+- 2026-12-07: README: the gate G-L's numbers (Measurements) and SimdCSV's retry semantics
+  (decision D5); `LazySimdCSVRecords`'s comment says it too.
 
 ## License
 
